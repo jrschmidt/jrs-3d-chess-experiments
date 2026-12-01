@@ -637,12 +637,13 @@ try {
     // Iso-X: Top and Side draw the same as in Iso. Front draws all 8 rank
     // slices (25 squares each, rank 8 first), left to right along an axis
     // tilted 20 degrees clockwise (down to the right), not touching, each an
-    // Iso slice (row lines -20 degrees, column lines vertical), the selected
-    // rank's 1.7 times as wide as the others, with every rank's pieces; the
+    // Iso slice (row lines -20 degrees, column lines vertical), all the same
+    // size, the selected rank's surrounded by a halo about half a cell wide
+    // (#front-halo, behind the slabs), with every rank's pieces; the
     // subtitle above them and the plane picker right of them, left of the
     // separator. Clicking a square in another slice selects only that rank
-    // (the cell's level and file stay), making its slice the large one;
-    // clicking a square in the large slice selects that cell. After the row
+    // (the cell's level and file stay), moving the halo to its slice;
+    // clicking a square in the haloed slice selects that cell. After the row
     // (squares 200..224), the selected rank is also drawn flat: a square
     // grid in the lower left corner, left-aligned with the row and below
     // every slice it shares x with, with that rank's pieces (so the view
@@ -701,8 +702,9 @@ try {
         // All the slabs' top faces (5 each) come first, then their left faces.
         const half = edgePts.length / 2;
         for (let i = 0; i < half; i += 5) {
-          const xs = [...edgePts.slice(i, i + 5), ...edgePts.slice(half + i, half + i + 5)].flat().map((q) => q[0]);
-          edgeSlabs.push({ minX: Math.min(...xs), maxX: Math.max(...xs) });
+          const ep = [...edgePts.slice(i, i + 5), ...edgePts.slice(half + i, half + i + 5)].flat();
+          const xs = ep.map((q) => q[0]);
+          edgeSlabs.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ep.map((q) => q[1])) });
         }
         return {
           edges: edgePts.length, edgeSlabs,
@@ -714,6 +716,17 @@ try {
           checkersRight: box("front-checkers").right, pickerLeft: box("front-plane-picker").left,
           pickerRight: box("front-plane-picker").right, sepX: box("widget-separator").left,
           scale: ctm.a,
+          halo: (() => {
+            const h = document.getElementById("front-halo-slab");
+            const b = h && h.childElementCount ? h.getBBox() : null;
+            return b && { minX: b.x, maxX: b.x + b.width, minY: b.y, maxY: b.y + b.height };
+          })(),
+          flatHalo: (() => {
+            const h = document.getElementById("front-halo-flat");
+            const b = h && h.childElementCount ? h.getBBox() : null;
+            return b && { minX: b.x, maxX: b.x + b.width, minY: b.y, maxY: b.y + b.height };
+          })(),
+          cell: Math.hypot(pts[0][1][0] - pts[0][0][0], pts[0][1][1] - pts[0][0][1]),
         };
       });
       const totalPieces = await page.evaluate(() => document.querySelectorAll("#cube > g[transform]").length);
@@ -721,20 +734,18 @@ try {
         const x = await exploded();
         const widths = x.slices.map((sl) => sl.maxX - sl.minX);
         const selIdx = 8 - selectedRank;
-        const others = widths.filter((_, i) => i !== selIdx);
-        const ratio = widths[selIdx] / others[0];
         const ordered = x.slices.every((sl, i) => i === 0 || sl.minX > x.slices[i - 1].maxX);
         const axisDeg = Math.atan2(x.slices[7].cy - x.slices[0].cy, x.slices[7].cx - x.slices[0].cx) * 180 / Math.PI;
         // Points are rounded to 0.01, so the small slices' angles are only that
         // close.
         const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 20) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
-        const equalOthers = others.every((w) => Math.abs(w - others[0]) < 0.5);
-        console.log(`front iso-x (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (selected/other ${ratio.toFixed(3)}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (cube ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
+        const equal = widths.every((w) => Math.abs(w - widths[0]) < 0.5);
+        console.log(`front iso-x (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (cube ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
         const rankPieces = x.slicePieces[selIdx];
-        if (x.squares !== 225 || x.slices.length !== 8 || Math.abs(ratio - 1.7) > 0.02 || !equalOthers || !ordered
+        if (x.squares !== 225 || x.slices.length !== 8 || !equal || !ordered
             || Math.abs(axisDeg - 20) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
             || !(x.checkersRight < x.pickerLeft) || !(x.pickerRight < x.sepX)) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should show 8 separate Iso rank slices, rank 8 first, along a +20 degree axis, rank ${selectedRank}'s 1.7x the others, all pieces, subtitle above, plane picker between the slices and the separator`);
+          console.error(`FAIL: Front View in Iso-X (${name}) should show 8 separate Iso rank slices, rank 8 first, along a +20 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
           exitCode = 1;
         }
         const slabsClear = x.edgeSlabs.length === 8 && x.edgeSlabs.every((e, i) =>
@@ -744,8 +755,27 @@ try {
           console.error(`FAIL: Front View in Iso-X (${name}) should draw each of the 8 slices as a slab (10 edge polygons each) not touching the previous one`);
           exitCode = 1;
         }
+        // The halo surrounds the selected slab (face plus edges) by about half
+        // a cell on every side.
+        const slab = { ...x.edgeSlabs[selIdx], minY: Math.min(x.slices[selIdx].minY, x.edgeSlabs[selIdx].minY), maxY: x.slices[selIdx].maxY };
+        const h = x.halo;
+        const margins = h ? [slab.minX - h.minX, h.maxX - slab.maxX, slab.minY - h.minY, h.maxY - slab.maxY] : [];
+        const haloOk = h && margins.every((m) => Math.abs(m - x.cell / 2) < 0.5);
+        console.log(`front iso-x (${name}) halo: ${h ? `margins ${margins.map((m) => m.toFixed(2)).join(" ")} (cell ${x.cell.toFixed(2)})` : "missing"}`);
+        if (!haloOk) {
+          console.error(`FAIL: Front View in Iso-X (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
+          exitCode = 1;
+        }
         const f = x.flat;
         const fw = f.maxX - f.minX, fh = f.maxY - f.minY;
+        // The flat slice has a halo as wide as the slab's.
+        const fh2 = x.flatHalo;
+        const flatMargins = fh2 ? [f.minX - fh2.minX, fh2.maxX - f.maxX, f.minY - fh2.minY, fh2.maxY - f.maxY] : [];
+        console.log(`front iso-x (${name}) flat halo: ${fh2 ? `margins ${flatMargins.map((m) => m.toFixed(2)).join(" ")}` : "missing"}`);
+        if (!fh2 || !flatMargins.every((m) => Math.abs(m - x.cell / 2) < 0.5)) {
+          console.error(`FAIL: Front View in Iso-X (${name}) should surround the flat slice with a halo as wide as the selected slab's`);
+          exitCode = 1;
+        }
         const clear = x.slices.every((sl) => sl.minX >= f.maxX || sl.maxY < f.minY);
         console.log(`front iso-x (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
@@ -770,7 +800,7 @@ try {
       await checkState("front iso-x after clicking rank 5's (small) slice", { ...expected, rank: 5 });
       await checkExploded(5, "rank 5 selected");
       await clickMiddle(3);
-      await checkState("front iso-x after clicking rank 5's (large) slice", { ...expected, level: 3, rank: 5, file: 3 });
+      await checkState("front iso-x after clicking rank 5's (haloed) slice", { ...expected, level: 3, rank: 5, file: 3 });
       // Clicking flat square (4, 2) selects file 4, level 2 of rank 5.
       {
         const target = await page.evaluate(() => {

@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { pieceAt, LEVEL_MAX, RANK_MAX, FILE_MAX } from '../../gameState/gameState.ts';
-import { PITCH, TILT_DEGREES } from '../render/constants.ts';
+import { PITCH, TILT_DEGREES, BACKGROUND_COLOR } from '../render/constants.ts';
 import { svgEl } from '../render/svg.ts';
 import { renderPieceIcon } from '../render/pieceIcons.ts';
 import {
@@ -32,9 +32,12 @@ import {
 //
 // In Iso-X, a view with `isoXExplode` (front) draws every plane at once,
 // each as its Iso slice, spread along `axis` from plane planeMax at the
-// left to plane 1 at the right, not touching. The selected plane's slice is
-// EXPLODE_SELECTED_SCALE times the size of the others, which shrink so the
-// whole set fits left of the plane picker. Clicking a square in the
+// left to plane 1 at the right, not touching, all the same size, shrunk so
+// the whole set fits left of the plane picker. The selected plane's slab is
+// marked by a halo HALO_CELLS cells wide around its outline, fading from
+// white at its edge to the background, drawn behind everything (so the
+// neighboring slabs cover the parts that reach under them); the flat slice
+// (below) gets a halo of the same width. Clicking a square in the
 // selected slice selects its cell; in any other slice it selects only that
 // slice's plane. The selected plane is also drawn flat (as in Basic) in
 // the lower left corner, below the row, as large as fits there up to its
@@ -45,7 +48,7 @@ import {
 // edge cell in that cell's checker color. The slabs don't touch.
 // Otherwise Iso-X draws like Iso.
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
-const EXPLODE_SELECTED_SCALE = 1.7;
+const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
 const SLICE_VIEWS = {
   // The focus rank, seen from in front of it (white's side).
@@ -103,6 +106,74 @@ const pointsAttr = (pts) => pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`
 // checker's (the same inset as in the cube).
 const DIAG_INSET = 1 - 2 * DIAG_SQUARE_MARGIN / PITCH;
 
+// The convex hull of a list of points (Andrew's monotone chain).
+const convexHull = (pts) => {
+  const sorted = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const chain = (list) => {
+    const h = [];
+    for (const q of list) {
+      while (h.length >= 2 && cross(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop();
+      h.push(q);
+    }
+    h.pop();
+    return h;
+  };
+  return [...chain(sorted), ...chain(sorted.reverse())];
+};
+
+// Fills `group` with a halo `width` wide around the convex outline `hull`:
+// white at the outline, fading to the background color at `width` out. Each
+// edge gets a quad with a linear gradient across it, each corner a circular
+// wedge with a radial gradient centered on it. The quads run a little past
+// their ends so no seam shows between them and the wedges. Gradient ids
+// start with `idPrefix`.
+const drawHalo = (group, hull, width, idPrefix) => {
+  const defs = svgEl("defs", {});
+  group.appendChild(defs);
+  let gradients = 0;
+  const gradient = (tag, attrs) => {
+    const id = `${idPrefix}-g${gradients++}`;
+    const g = svgEl(tag, { id, gradientUnits: "userSpaceOnUse", ...attrs });
+    g.appendChild(svgEl("stop", { offset: 0, "stop-color": "#ffffff" }));
+    g.appendChild(svgEl("stop", { offset: 1, "stop-color": BACKGROUND_COLOR }));
+    defs.appendChild(g);
+    return `url(#${id})`;
+  };
+  const c = {
+    x: hull.reduce((t, q) => t + q.x, 0) / hull.length,
+    y: hull.reduce((t, q) => t + q.y, 0) / hull.length,
+  };
+  const at = (q, v, k) => ({ x: q.x + v.x * k, y: q.y + v.y * k });
+  // Each edge's unit direction and outward unit normal.
+  const edges = hull.map((a, i) => {
+    const b = hull[(i + 1) % hull.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    const t = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+    let n = { x: t.y, y: -t.x };
+    if (n.x * ((a.x + b.x) / 2 - c.x) + n.y * ((a.y + b.y) / 2 - c.y) < 0) n = { x: -n.x, y: -n.y };
+    return { a, b, t, n };
+  });
+  edges.forEach(({ a, b, t, n }) => {
+    const a0 = at(a, t, -0.5), b0 = at(b, t, 0.5);
+    const far = at(a, n, width);
+    group.appendChild(svgEl("polygon", {
+      points: pointsAttr([a0, b0, at(b0, n, width), at(a0, n, width)]),
+      fill: gradient("linearGradient", { x1: a.x, y1: a.y, x2: far.x, y2: far.y }),
+    }));
+  });
+  edges.forEach(({ a: v, n: n2 }, i) => {
+    const n1 = edges[(i + edges.length - 1) % edges.length].n;
+    const p1 = at(v, n1, width), p2 = at(v, n2, width);
+    const sweep = n1.x * n2.y - n1.y * n2.x > 0 ? 1 : 0;
+    group.appendChild(svgEl("path", {
+      d: `M ${v.x.toFixed(2)} ${v.y.toFixed(2)} L ${p1.x.toFixed(2)} ${p1.y.toFixed(2)} `
+        + `A ${width.toFixed(2)} ${width.toFixed(2)} 0 0 ${sweep} ${p2.x.toFixed(2)} ${p2.y.toFixed(2)} Z`,
+      fill: gradient("radialGradient", { cx: v.x, cy: v.y, r: width }),
+    }));
+  });
+};
+
 // Calls fn(col, row) once for every square in a slice view's grid.
 const forEachSliceSquare = (config, fn) => {
   for (let row = 1; row <= config.rows; row++) {
@@ -128,7 +199,7 @@ const buildSliceView = (config, bbox, state) => {
 
   const exploded = (mode) => mode === "isoX" && Boolean(config.isoXExplode);
   // The slices only move when the view mode changes, or, exploded, when
-  // the selected plane (the large slice) does.
+  // the selected plane (the haloed slab) does.
   const layoutKey = (mode, p) => exploded(mode) ? `${mode}|${p}` : mode;
 
   // The grid's unscaled steps for the current view mode (see layout), and
@@ -186,6 +257,9 @@ const buildSliceView = (config, bbox, state) => {
   });
   const frameGroup = svgEl("g", { id: `${config.prefix}-frame`, "pointer-events": "none" });
   const piecesEl = svgEl("g", { id: `${config.prefix}-pieces`, "pointer-events": "none" });
+  // The selected slab's halo (exploded only), behind everything else.
+  const haloGroup = svgEl("g", { id: `${config.prefix}-halo`, "pointer-events": "none" });
+  el.appendChild(haloGroup);
   el.appendChild(edgeGroup);
   el.appendChild(checkerGroup);
   el.appendChild(diagGroup);
@@ -228,10 +302,9 @@ const buildSliceView = (config, bbox, state) => {
     const unitW = config.cols * Math.abs(steps.col.x);
     const depthW = Math.abs(config.isoXExplode.depth.x) * PITCH;
     const n = planes.length;
-    const small = (availMaxX - availMinX - (n - 1) * EXPLODE_GAP) / ((unitW + depthW) * (n - 1 + EXPLODE_SELECTED_SCALE));
+    const scale = (availMaxX - availMinX - (n - 1) * EXPLODE_GAP) / ((unitW + depthW) * n);
     let cursor = 0;
     const slices = planes.map((p) => {
-      const scale = small * (p === selected ? EXPLODE_SELECTED_SCALE : 1);
       const w = unitW * scale, dw = depthW * scale;
       const x = cursor + dw + w / 2;
       cursor += dw + w + EXPLODE_GAP;
@@ -278,6 +351,20 @@ const buildSliceView = (config, bbox, state) => {
     frameGroup.replaceChildren();
     edgeTopGroup.replaceChildren();
     edgeLeftGroup.replaceChildren();
+    haloGroup.replaceChildren();
+    // The selected slab's halo, and one of the same width around the flat
+    // slice; each in its own group.
+    const haloSlice = slices.find((sl) => sl.slab && sl.plane === selected);
+    if (haloSlice) {
+      const width = HALO_CELLS * PITCH * haloSlice.scale;
+      const flat = slices.find((sl) => sl.flat);
+      for (const [sl, name] of [[haloSlice, "slab"], [flat, "flat"]]) {
+        if (!sl) continue;
+        const g = svgEl("g", { id: `${config.prefix}-halo-${name}` });
+        haloGroup.appendChild(g);
+        drawHalo(g, convexHull(slabCorners(sl)), width, `${config.prefix}-halo-${name}`);
+      }
+    }
     squares = [];
     frameLines = [];
     edgeSquares = [];

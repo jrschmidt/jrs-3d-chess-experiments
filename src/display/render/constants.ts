@@ -6,6 +6,9 @@ export const PITCH = 70;         // world-unit distance between adjacent cell co
 
 export const TILT_DEGREES = 20;  // isometric tilt angle; try other values freely
 
+// The page background; must match the body background in src/style.css.
+export const BACKGROUND_COLOR = "#2f3f4f";
+
 // Light and dark variants of green, red and blue, their pairwise mixes, plus a
 // cell highlight color.
 export const LIGHT_GREEN = "#339933";
