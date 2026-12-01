@@ -647,7 +647,15 @@ try {
     // grid in the lower left corner, left-aligned with the row and below
     // every slice it shares x with, with that rank's pieces (so the view
     // draws the cube's pieces plus the selected rank's again); clicking it
-    // selects a cell.
+    // selects a cell. Each row slice is a slab one cell thick: 10 edge
+    // polygons (5 top, 5 left) per slice in #front-edges, only in Iso-X,
+    // reaching up and left of its face but not into the previous slice; the
+    // flat slice is left-aligned with the first slab's back edge.
+    const edgesBefore = await page.evaluate(() => document.querySelectorAll("#front-edges polygon").length);
+    if (edgesBefore !== 0) {
+      console.error(`FAIL: ${label} in Iso should draw no slab edges (found ${edgesBefore})`);
+      exitCode = 1;
+    }
     await page.locator('#view-mode-picker [data-value="isoX"]').click();
     const isoX = await gridShape();
     if (prefix !== "front") {
@@ -687,7 +695,17 @@ try {
           return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
         }).filter(Boolean);
         const inBox = (b) => iconAt.filter((q) => q.x > b.minX && q.x < b.maxX && q.y > b.minY && q.y < b.maxY).length;
+        const edgePts = [...document.querySelectorAll("#front-edges polygon")]
+          .map((p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number)));
+        const edgeSlabs = [];
+        // All the slabs' top faces (5 each) come first, then their left faces.
+        const half = edgePts.length / 2;
+        for (let i = 0; i < half; i += 5) {
+          const xs = [...edgePts.slice(i, i + 5), ...edgePts.slice(half + i, half + i + 5)].flat().map((q) => q[0]);
+          edgeSlabs.push({ minX: Math.min(...xs), maxX: Math.max(...xs) });
+        }
         return {
+          edges: edgePts.length, edgeSlabs,
           squares: polys.length, slices, flat,
           flatPieces: flat ? inBox(flat) : 0,
           slicePieces: slices.map(inBox),
@@ -719,12 +737,19 @@ try {
           console.error(`FAIL: Front View in Iso-X (${name}) should show 8 separate Iso rank slices, rank 8 first, along a +20 degree axis, rank ${selectedRank}'s 1.7x the others, all pieces, subtitle above, plane picker between the slices and the separator`);
           exitCode = 1;
         }
+        const slabsClear = x.edgeSlabs.length === 8 && x.edgeSlabs.every((e, i) =>
+          e.minX < x.slices[i].minX && (i === 0 || e.minX > x.slices[i - 1].maxX));
+        console.log(`front iso-x (${name}) slabs: ${x.edges} edge polygons; clear of each other ${slabsClear}`);
+        if (x.edges !== 80 || !slabsClear) {
+          console.error(`FAIL: Front View in Iso-X (${name}) should draw each of the 8 slices as a slab (10 edge polygons each) not touching the previous one`);
+          exitCode = 1;
+        }
         const f = x.flat;
         const fw = f.maxX - f.minX, fh = f.maxY - f.minY;
         const clear = x.slices.every((sl) => sl.minX >= f.maxX || sl.maxY < f.minY);
-        console.log(`front iso-x (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.slices[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
+        console.log(`front iso-x (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
-            || Math.abs(f.minX - x.slices[0].minX) > 0.5 || !clear || x.flatPieces !== rankPieces) {
+            || Math.abs(f.minX - x.edgeSlabs[0].minX) > 0.5 || !clear || x.flatPieces !== rankPieces) {
           console.error(`FAIL: Front View in Iso-X (${name}) should also draw rank ${selectedRank} flat (a square grid) in the lower left, below the row, with its pieces`);
           exitCode = 1;
         }

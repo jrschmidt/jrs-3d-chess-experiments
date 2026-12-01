@@ -39,6 +39,10 @@ import {
 // slice's plane. The selected plane is also drawn flat (as in Basic) in
 // the lower left corner, below the row, as large as fits there up to its
 // Basic size; it shows pieces and selects cells like the selected slice.
+// Each slice in the row is drawn as a slab one cell thick: its face is the
+// plane's front, and its depth runs one cell along `depth` (back, as in the
+// cube), showing a top face and a left face, one shaded parallelogram per
+// edge cell in that cell's checker color. The slabs don't touch.
 // Otherwise Iso-X draws like Iso.
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const EXPLODE_SELECTED_SCALE = 1.7;
@@ -54,7 +58,12 @@ const SLICE_VIEWS = {
     isoColStep: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
     // Ranks 8..1 down and to the right (tilted clockwise), like the cube's
     // rank axis reversed: rank 8 at the back, rank 1 at the front.
-    isoXExplode: { axis: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) } },
+    // Each slab's depth runs up and to the left, toward rank 8, like the
+    // cube's rank axis.
+    isoXExplode: {
+      axis: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
+      depth: { x: -Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
+    },
   },
   // The focus file, seen from outside it (white's left): rank 8 at the left
   // and rank 1 at the right, as on the cube's visible file-1 face.
@@ -147,11 +156,29 @@ const buildSliceView = (config, bbox, state) => {
     gridPoint(slice, right, top), gridPoint(slice, left, top),
   ];
   const planeOf = (slice) => slice.plane ?? plane;
+  // A slab slice (`slab: true`, the exploded row) is one cell thick: its
+  // screen depth vector, and its outline's corners including the back ones.
+  const slabDepth = (slice) => {
+    const { depth } = config.isoXExplode;
+    return { x: depth.x * PITCH * slice.scale, y: depth.y * PITCH * slice.scale };
+  };
+  const slabCorners = (slice) => {
+    const pts = outerCorners(slice);
+    if (!slice.slab) return pts;
+    const d = slabDepth(slice);
+    const back = (q) => ({ x: q.x + d.x, y: q.y + d.y });
+    return [...pts, back(pts[0]), back(pts[2]), back(pts[3])];
+  };
 
   // Each square's checker and diag square (inset as in the cube), the
   // frames and the pieces, filled in by layout and refresh. Only the
   // checkers take clicks; the diag squares, frames and pieces drawn over
   // them pass clicks through.
+  const edgeGroup = svgEl("g", { id: `${config.prefix}-edges`, "pointer-events": "none" });
+  const edgeTopGroup = svgEl("g", { style: "filter: brightness(0.8)" });
+  const edgeLeftGroup = svgEl("g", { style: "filter: brightness(0.6)" });
+  edgeGroup.appendChild(edgeTopGroup);
+  edgeGroup.appendChild(edgeLeftGroup);
   const checkerGroup = svgEl("g", { id: `${config.prefix}-checkers` });
   const diagGroup = svgEl("g", {
     id: `${config.prefix}-diag-squares`, display: state.show3dDiagonals ? "inline" : "none",
@@ -159,12 +186,14 @@ const buildSliceView = (config, bbox, state) => {
   });
   const frameGroup = svgEl("g", { id: `${config.prefix}-frame`, "pointer-events": "none" });
   const piecesEl = svgEl("g", { id: `${config.prefix}-pieces`, "pointer-events": "none" });
+  el.appendChild(edgeGroup);
   el.appendChild(checkerGroup);
   el.appendChild(diagGroup);
   el.appendChild(frameGroup);
   el.appendChild(piecesEl);
   let squares = [];
   let frameLines = [];
+  let edgeSquares = [];
 
   // The title, with the plane shown under it; placed by layout.
   const subtitleText = () => `${config.planeName} ${plane}`;
@@ -187,9 +216,9 @@ const buildSliceView = (config, bbox, state) => {
   // The slices to draw for `mode` with plane `selected` selected. Exploded:
   // planes planeMax..1 left to right along the axis, sized and packed so
   // they exactly fill the width from the bbox's left edge to a gap left of
-  // the plane picker (moved to the bbox's right edge), centered vertically;
-  // then the selected plane flat in the bbox's lower left corner (see
-  // flatSlice).
+  // the plane picker (moved to the bbox's right edge), centered vertically,
+  // each with room for its slab depth at its left; then the selected plane
+  // flat in the bbox's lower left corner (see flatSlice).
   const placedSlices = (mode, selected) => {
     if (!exploded(mode)) return [{ plane: null, center, scale: 1 }];
     const { axis } = config.isoXExplode;
@@ -197,17 +226,18 @@ const buildSliceView = (config, bbox, state) => {
     const availMinX = bbox.minX;
     const availMaxX = bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
     const unitW = config.cols * Math.abs(steps.col.x);
+    const depthW = Math.abs(config.isoXExplode.depth.x) * PITCH;
     const n = planes.length;
-    const small = (availMaxX - availMinX - (n - 1) * EXPLODE_GAP) / (unitW * (n - 1 + EXPLODE_SELECTED_SCALE));
+    const small = (availMaxX - availMinX - (n - 1) * EXPLODE_GAP) / ((unitW + depthW) * (n - 1 + EXPLODE_SELECTED_SCALE));
     let cursor = 0;
     const slices = planes.map((p) => {
       const scale = small * (p === selected ? EXPLODE_SELECTED_SCALE : 1);
-      const w = unitW * scale;
-      const x = cursor + w / 2;
-      cursor += w + EXPLODE_GAP;
-      return { plane: p, center: { x, y: x * axis.y / axis.x }, scale };
+      const w = unitW * scale, dw = depthW * scale;
+      const x = cursor + dw + w / 2;
+      cursor += dw + w + EXPLODE_GAP;
+      return { plane: p, center: { x, y: x * axis.y / axis.x }, scale, slab: true };
     });
-    const pts = slices.flatMap(outerCorners);
+    const pts = slices.flatMap(slabCorners);
     const minX = Math.min(...pts.map((q) => q.x));
     const minY = Math.min(...pts.map((q) => q.y)), maxY = Math.max(...pts.map((q) => q.y));
     const dx = availMinX - minX, dy = center.y - (minY + maxY) / 2;
@@ -217,11 +247,11 @@ const buildSliceView = (config, bbox, state) => {
 
   // The selected plane, flat, with its bottom left corner at the bbox's:
   // the largest scale, up to 1 (its Basic size), that keeps it at least
-  // EXPLODE_GAP below every slice of `row` it shares any x with (found by
-  // bisection, against the slices' bounding boxes).
+  // EXPLODE_GAP below every slab of `row` it shares any x with (found by
+  // bisection, against the slabs' bounding boxes).
   const flatSlice = (row, selected) => {
     const boxes = row.map((sl) => {
-      const pts = outerCorners(sl);
+      const pts = slabCorners(sl);
       const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
       return { minX: Math.min(...xs), maxX: Math.max(...xs), maxY: Math.max(...ys) };
     });
@@ -246,12 +276,34 @@ const buildSliceView = (config, bbox, state) => {
     checkerGroup.replaceChildren();
     diagGroup.replaceChildren();
     frameGroup.replaceChildren();
+    edgeTopGroup.replaceChildren();
+    edgeLeftGroup.replaceChildren();
     squares = [];
     frameLines = [];
+    edgeSquares = [];
     const line = (a, b, attrs) => frameGroup.appendChild(svgEl("line", {
       x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...attrs,
     }));
     for (const slice of slices) {
+      // A slab's top and left faces: each edge cell's face edge swept back
+      // by the slab depth.
+      if (slice.slab) {
+        const d = slabDepth(slice);
+        const sweep = (a, b, group, col, row) => {
+          const edgeEl = svgEl("polygon", {
+            points: pointsAttr([a, b, { x: b.x + d.x, y: b.y + d.y }, { x: a.x + d.x, y: a.y + d.y }]),
+            stroke: PERIMETER_COLOR, "stroke-width": Math.max(0.5, slice.scale),
+          });
+          group.appendChild(edgeEl);
+          edgeSquares.push({ slice, col, row, edgeEl });
+        };
+        for (let col = 1; col <= config.cols; col++) {
+          sweep(gridPoint(slice, col - 0.5, top), gridPoint(slice, col + 0.5, top), edgeTopGroup, col, config.rows);
+        }
+        for (let row = 1; row <= config.rows; row++) {
+          sweep(gridPoint(slice, left, row - 0.5), gridPoint(slice, left, row + 0.5), edgeLeftGroup, 1, row);
+        }
+      }
       forEachSliceSquare(config, (col, row) => {
         const checkerEl = svgEl("polygon", {
           points: pointsAttr(squareCorners(slice, col, row)),
@@ -310,7 +362,7 @@ const buildSliceView = (config, bbox, state) => {
     }
 
     // The title above the highest corner of all the slices, centered on them.
-    const pts = slices.flatMap(outerCorners);
+    const pts = slices.flatMap(slabCorners);
     const minX = Math.min(...pts.map((q) => q.x)), maxX = Math.max(...pts.map((q) => q.x));
     const gridTop = Math.min(...pts.map((q) => q.y));
     const titleX = (minX + maxX) / 2;
@@ -337,6 +389,10 @@ const buildSliceView = (config, bbox, state) => {
       line.setAttribute("stroke", perimeterStroke(boundaryIndex, state.level));
     }
     diagGroup.setAttribute("display", state.show3dDiagonals ? "inline" : "none");
+    for (const { slice, col, row, edgeEl } of edgeSquares) {
+      const { rank, level, file } = config.cellAt(col, row, planeOf(slice));
+      edgeEl.setAttribute("fill", checkerColor(level, isDarkCell(rank, level, file) ? "dark" : "light", state.level));
+    }
     piecesEl.replaceChildren();
     for (const { slice, col, row, checkerEl, diagEl } of squares) {
       const cell = config.cellAt(col, row, planeOf(slice));

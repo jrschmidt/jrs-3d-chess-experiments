@@ -216,6 +216,6 @@ const initPostions = (): void => {
 
 export const initGameState = (): void => {
   resetGameState();
-  // buildExample1();
-  initPostions();
+  buildExample1();
+  // initPostions();
 };

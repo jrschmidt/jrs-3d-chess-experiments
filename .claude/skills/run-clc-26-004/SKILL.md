@@ -135,9 +135,12 @@ CWD. It:
    first), separate, left to right along a +20 degree axis, each an Iso
    slice, the selected rank's 1.7x as wide as the others, with every piece
    on the board; subtitle above them, plane picker right of them and left of
-   the separator (screenshot `screenshot-front-isox.png`). The selected
+   the separator (screenshot `screenshot-front-isox.png`). Each slice must
+   be a slab one cell thick: 80 polygons in `#front-edges` (5 top + 5 left
+   faces per slice, none in Iso), each slab's back edge left of its face and
+   clear of the previous slice. The selected
    rank must also be drawn flat after the row (squares 200..224): a square,
-   untilted grid left-aligned with the row, below every slice it shares x
+   untilted grid left-aligned with the first slab's back edge, below every slice it shares x
    with, holding the same pieces as the large slice (so the view draws the
    cube's pieces plus that rank's). It clicks the
    middle square of rank 5's (small) slice and confirms only the rank
