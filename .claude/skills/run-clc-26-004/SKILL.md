@@ -136,13 +136,15 @@ CWD. It:
    slice, all the same size, the selected rank's slab surrounded by a halo half a
    cell wide on every side (`#front-halo-slab`; the flat slice below gets one
    of the same width, `#front-halo-flat`), with every piece
-   on the board; subtitle above them, plane picker right of them and left of
-   the separator (screenshot `screenshot-front-isox.png`). Each slice must
+   on the board; subtitle above them, title at the same height as Top View's,
+   plane picker right of them and left of the separator, centered on the
+   row's height (screenshot `screenshot-front-isox.png`). Each slice must
    be a slab one cell thick: 80 polygons in `#front-edges` (5 top + 5 left
    faces per slice, none in Iso), each slab's back edge left of its face and
    clear of the previous slice. The selected
    rank must also be drawn flat after the row (squares 200..224): a square,
-   untilted grid left-aligned with the first slab's back edge, below every slice it shares x
+   untilted grid at 80% of the size that fits, left-aligned with the first
+   slab's back edge, below every slice it shares x
    with, holding the same pieces as the selected slice (so the view draws the
    cube's pieces plus that rank's). It clicks the
    middle square of rank 5's (small) slice and confirms only the rank

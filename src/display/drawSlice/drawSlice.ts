@@ -50,6 +50,7 @@ import {
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
+const FLAT_SHRINK = 0.8;
 const SLICE_VIEWS = {
   // The focus rank, seen from in front of it (white's side).
   "front-white": {
@@ -278,7 +279,7 @@ const buildSliceView = (config, bbox, state) => {
 
   // The plane picker, a gap right of the grid as drawn in Basic mode (the
   // Iso grid is no wider), centered on it; layout moves it right of an
-  // exploded set.
+  // exploded row, centered on the row's height.
   const planePicker = buildPlanePicker(center.x + config.cols * PITCH / 2 + PITCH * 0.3, center.y, {
     id: `${config.prefix}-plane-picker`,
     field: config.planeField, label: config.planeLabel, max: config.planeMax,
@@ -290,8 +291,10 @@ const buildSliceView = (config, bbox, state) => {
   // The slices to draw for `mode` with plane `selected` selected. Exploded:
   // planes planeMax..1 left to right along the axis, sized and packed so
   // they exactly fill the width from the bbox's left edge to a gap left of
-  // the plane picker (moved to the bbox's right edge), centered vertically,
-  // each with room for its slab depth at its left; then the selected plane
+  // the plane picker (moved to the bbox's right edge), the row's top level
+  // with Top View's grid top (so the titles line up), leaving room below
+  // for the flat slice; each with room for its slab depth at its left; then
+  // the selected plane
   // flat in the bbox's lower left corner (see flatSlice).
   const placedSlices = (mode, selected) => {
     if (!exploded(mode)) return [{ plane: null, center, scale: 1 }];
@@ -312,13 +315,14 @@ const buildSliceView = (config, bbox, state) => {
     });
     const pts = slices.flatMap(slabCorners);
     const minX = Math.min(...pts.map((q) => q.x));
-    const minY = Math.min(...pts.map((q) => q.y)), maxY = Math.max(...pts.map((q) => q.y));
-    const dx = availMinX - minX, dy = center.y - (minY + maxY) / 2;
+    const minY = Math.min(...pts.map((q) => q.y));
+    const rowTop = center.y - SLICE_VIEWS["top-view"].rows * PITCH / 2;
+    const dx = availMinX - minX, dy = rowTop - minY;
     const row = slices.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
     return [...row, flatSlice(row, selected)];
   };
 
-  // The selected plane, flat, with its bottom left corner at the bbox's:
+  // The selected plane, flat, in the bbox's lower left corner: sized from
   // the largest scale, up to 1 (its Basic size), that keeps it at least
   // EXPLODE_GAP below every slab of `row` it shares any x with (found by
   // bisection, against the slabs' bounding boxes).
@@ -336,8 +340,11 @@ const buildSliceView = (config, bbox, state) => {
     let lo = 0, hi = 1;
     if (fits(hi)) lo = hi;
     else for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
-    const w = config.cols * PITCH * lo, h = config.rows * PITCH * lo;
-    return { plane: selected, flat: true, center: { x: bbox.minX + w / 2, y: bbox.maxY - h / 2 }, scale: lo };
+    // Drawn at FLAT_SHRINK of that scale: left-aligned with the row (the
+    // bbox's left edge), vertically centered where the full size one would be.
+    const scale = lo * FLAT_SHRINK;
+    const w = config.cols * PITCH * scale, h = config.rows * PITCH * lo;
+    return { plane: selected, flat: true, center: { x: bbox.minX + w / 2, y: bbox.maxY - h / 2 }, scale };
   };
 
   // Rebuilds the squares and frames for `mode` with plane `selected`, and
@@ -460,8 +467,16 @@ const buildSliceView = (config, bbox, state) => {
     titleEl = newTitle;
     subtitleEl = newSubtitle;
 
-    const pickerDx = exploded(mode) ? maxX + pickerGap - planePicker.minX : 0;
-    planePicker.el.setAttribute("transform", `translate(${pickerDx.toFixed(2)}, 0)`);
+    // Exploded, the picker moves right of the row and is centered on the
+    // row's height, its top kept inside the bbox.
+    let pickerDx = 0, pickerDy = 0;
+    if (exploded(mode)) {
+      const rowYs = slices.filter((sl) => sl.slab).flatMap(slabCorners).map((q) => q.y);
+      const rowMidY = (Math.min(...rowYs) + Math.max(...rowYs)) / 2;
+      pickerDx = maxX + pickerGap - planePicker.minX;
+      pickerDy = Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);
+    }
+    planePicker.el.setAttribute("transform", `translate(${pickerDx.toFixed(2)}, ${pickerDy.toFixed(2)})`);
   };
 
   // Relays the slices out when the layout key has changed, then recolors

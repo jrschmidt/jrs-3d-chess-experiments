@@ -715,6 +715,12 @@ try {
           subtitleBottom: box("front-subtitle").bottom, checkersTop: box("front-checkers").top,
           checkersRight: box("front-checkers").right, pickerLeft: box("front-plane-picker").left,
           pickerRight: box("front-plane-picker").right, sepX: box("widget-separator").left,
+          pickerTop: box("front-plane-picker").top, pickerBottom: box("front-plane-picker").bottom,
+          checkersBottomRow: Math.max(...[...document.querySelectorAll("#front-edges polygon"), ...polys.slice(0, 200)]
+            .map((p) => p.getBoundingClientRect().bottom)),
+          edgesTop: box("front-edges").top,
+          frontTitleY: Number(document.getElementById("front-title").getAttribute("y")),
+          topTitleY: Number(document.getElementById("top-title").getAttribute("y")),
           scale: ctm.a,
           halo: (() => {
             const h = document.getElementById("front-halo-slab");
@@ -766,6 +772,15 @@ try {
           console.error(`FAIL: Front View in Iso-X (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
           exitCode = 1;
         }
+        // The row sits high: its title level with Top View's, and the plane
+        // picker centered on the row's height.
+        const rowTop = Math.min(x.checkersTop, x.edgesTop);
+        const pickerMid = (x.pickerTop + x.pickerBottom) / 2, rowMid = (rowTop + x.checkersBottomRow) / 2;
+        console.log(`front iso-x (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); picker center ${pickerMid.toFixed(1)}, row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
+        if (Math.abs(x.frontTitleY - x.topTitleY) > 1 || Math.abs(pickerMid - rowMid) > 1) {
+          console.error(`FAIL: Front View in Iso-X (${name}) should put its title level with Top View's and center the plane picker on the row's height`);
+          exitCode = 1;
+        }
         const f = x.flat;
         const fw = f.maxX - f.minX, fh = f.maxY - f.minY;
         // The flat slice has a halo as wide as the slab's.
@@ -780,7 +795,7 @@ try {
         console.log(`front iso-x (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
             || Math.abs(f.minX - x.edgeSlabs[0].minX) > 0.5 || !clear || x.flatPieces !== rankPieces) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should also draw rank ${selectedRank} flat (a square grid) in the lower left, below the row, with its pieces`);
+          console.error(`FAIL: Front View in Iso-X (${name}) should also draw rank ${selectedRank} flat (a square grid) at 80% size, left-aligned with rank 8's slab, below the row, with its pieces`);
           exitCode = 1;
         }
       };
