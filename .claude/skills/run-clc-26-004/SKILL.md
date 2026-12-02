@@ -105,7 +105,7 @@ CWD. It:
    the first square's checker color flips and returns and the piece count
    returns; in Front it also picks rank 3 (an empty rank), confirming no
    pieces are drawn (screenshots `screenshot-front-rank3.png`). Then confirms
-   `#<front|top|side>-diag-squares` is already shown, one square per cell
+   the view's `.diag-squares` group is already shown, one square per cell
    in the cube overlay's colors (screenshots `screenshot-<view>-diag-on.png`),
    then toggles the diagonals off (hidden) and back on (shown). Then clicks one square
    in the view (Front 4,3 → cell 3,8,4; Top 2,7 → 2,7,2; Side 3,4 →
@@ -123,24 +123,28 @@ CWD. It:
    (`[data-arrow]`) and numeral 1 (`[data-value]`), confirming the field
    follows and the subtitle updates (screenshots
    `screenshot-<view>-plane-1.png`), then clicks the
-   starting numeral to restore it. Then picks Iso in the view mode picker
-   and checks the grid (`#<view>-checkers polygon` points): Front's row
-   lines tilt -20 degrees on screen (up to the right, counterclockwise),
-   Side's +20 (clockwise), Top's stay level, and column lines stay
-   vertical; the subtitle is still above the grid, the plane picker right
-   of it, and every piece drawn (screenshots `screenshot-<view>-iso.png`).
-   Clicks a square and the carried cell's square again to confirm clicks
-   still select in Iso, then picks Iso-X. Top and Side must draw the same
-   grid as in Iso. Front must draw all 8 rank slices (200 squares, rank 8
+   starting numeral to restore it. Then picks Iso in the view mode picker.
+   Each slice is drawn in its own group under `#<view>-slices`, with
+   classes `checkers`, `edges`, `diag-squares`, `frame` and `pieces`
+   (selectors like `#<view>-slices .checkers polygon`; the driver's
+   `unionBox(sel)` merges their client rects). For Side and Top it checks
+   the grid (`.checkers polygon` points): Side's row lines tilt +20
+   degrees (clockwise), Top's stay level, and column lines stay vertical;
+   the subtitle is still above the grid, the plane picker right of it,
+   every piece drawn and no slab edges (screenshots
+   `screenshot-<view>-iso.png`). Clicks a square and the carried cell's
+   square again to confirm clicks still select in Iso, then picks Iso-X:
+   Side and Top must draw the same grid as in Iso. Front in Iso must draw
+   all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each an Iso
    slice, all the same size, the selected rank's slab surrounded by a halo half a
    cell wide on every side (`#front-halo-slab`; the flat slice below gets one
    of the same width, `#front-halo-flat`), with every piece
    on the board; subtitle above them, title at the same height as Top View's,
    plane picker right of them and left of the separator, centered on the
-   row's height (screenshot `screenshot-front-isox.png`). Each slice must
-   be a slab one cell thick: 80 polygons in `#front-edges` (5 top + 5 left
-   faces per slice, none in Iso), each slab's back edge left of its face and
+   row's height (screenshot `screenshot-front-iso.png`). Each slice must
+   be a slab one cell thick: 10 polygons in its `.edges` (5 top + 5 left
+   faces), 80 in all, each slab's back edge left of its face and
    clear of the previous slice. The selected
    rank must also be drawn flat after the row (squares 200..224): a square,
    untilted grid at 80% of the size that fits, left-aligned with the first
@@ -151,8 +155,17 @@ CWD. It:
    changed (2,5,1) and the halo moved to rank 5's slice, then clicks the
    same square again (now in the haloed slice) and confirms 3,5,3 is
    selected, then clicks flat square 4,2 and confirms 2,5,4 is selected
-   (`screenshot-front-isox-rank5.png`), then
-   restores rank 8 and the carried cell. Then picks Basic and confirms the grid is square
+   (`screenshot-front-iso-rank5.png`), then restores rank 8 and the
+   carried cell. Then picks Iso-X and follows the Front View's cycle
+   (`data-iso-x-view` on `#front-view`): view 1 right away (the slabs
+   touching, one solid block: adjacent faces one cell apart), view 2 at
+   about 1200 ms (spacing halfway between views 1 and 3), view 3 at about
+   2000 ms (exactly Iso's row), view 1 again at about 5000 ms. Every view
+   must be centered on Iso's row, with all 225 squares and 80 edge
+   polygons, and the title, plane picker and flat slice unchanged
+   (screenshots `screenshot-front-isox-1/2/3.png`). Then picks Iso and
+   confirms the view stays at 3 (no cycling) for 1500 ms, and that Iso-X
+   restarts at view 1, and returns to Iso. Then picks Basic and confirms the grid is square
    again. Finally clicks "Cube
    View" and confirms only `#cube` is shown, the cell is still 2,8,1, the
    diagonals are still on, and only `#cube-title` ("Cube View") is shown, above

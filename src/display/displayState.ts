@@ -8,9 +8,10 @@ export type Perspective = 'all' | 'white' | 'black';
 export type LevelValue = null | 1 | 2 | 3 | 4 | 5;
 export type RankValue = null | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type FileValue = null | 1 | 2 | 3 | 4 | 5;
-// How the views are drawn. 'iso' tilts the Front and Side slice views (see
-// drawSlice.ts) and otherwise draws like 'basic'; 'isoX' is 'iso' plus an
-// exploded Front View (every rank at once).
+// How the views are drawn. 'iso' tilts the Side slice view and explodes the
+// Front View (every rank at once; see drawSlice.ts), and otherwise draws
+// like 'basic'; 'isoX' is 'iso' with the exploded Front View cycling from
+// one solid block to halfway to fully exploded.
 export type ViewMode = 'basic' | 'iso' | 'isoX';
 // Which cell-visibility rule (see cellVisibility.ts) is in effect.
 export type CellVisibilityOption = 'all';

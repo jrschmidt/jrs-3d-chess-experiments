@@ -58,6 +58,15 @@ try {
   page.on("console", (msg) => { if (msg.type() === "error") consoleErrors.push(msg.text()); });
   page.on("pageerror", (err) => consoleErrors.push(String(err)));
 
+  // The union of the client rects of every element matching sel (a slice
+  // view draws each slice in its own group).
+  await page.addInitScript(() => {
+    window.unionBox = (sel) => {
+      const rs = [...document.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).filter((r) => r.width || r.height);
+      return { left: Math.min(...rs.map((r) => r.left)), right: Math.max(...rs.map((r) => r.right)),
+        top: Math.min(...rs.map((r) => r.top)), bottom: Math.max(...rs.map((r) => r.bottom)) };
+    };
+  });
   await page.goto(BASE_URL);
   await page.waitForSelector("#checkers polygon");
 
@@ -389,16 +398,16 @@ try {
       .map((id) => document.getElementById(id))
       .filter((el) => el.getBoundingClientRect().width > 0);
     const t = titles[0];
-    const grid = t && (t.id === "cube-title" ? document.getElementById("cube")
-      : document.getElementById(t.id.replace("-title", "-checkers")));
+    const gridTop = t && (t.id === "cube-title" ? document.getElementById("cube").getBoundingClientRect().top
+      : unionBox(`#${t.id.replace("-title", "-slices")} .checkers`).top);
     return { shown: titles.map((el) => el.textContent),
-      bottom: t?.getBoundingClientRect().bottom, gridTop: grid?.getBoundingClientRect().top };
+      bottom: t?.getBoundingClientRect().bottom, gridTop };
   });
   // Clicks the center of a slice view's square with the mouse, so a piece
   // icon drawn over it must let the click through to the square.
   const clickSquare = async (prefix, cols, col, row) => {
     const center = await page.evaluate(({ prefix, i }) => {
-      const r = document.querySelectorAll(`#${prefix}-checkers polygon`)[i].getBoundingClientRect();
+      const r = document.querySelectorAll(`#${prefix}-slices .checkers polygon`)[i].getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }, { prefix, i: (row - 1) * cols + (col - 1) });
     await page.mouse.click(center.x, center.y);
@@ -422,7 +431,7 @@ try {
     }
     // The separator stays right of the slice grid and its plane picker.
     const gridRight = await page.evaluate((prefix) => Math.max(
-      document.getElementById(`${prefix}-checkers`).getBoundingClientRect().right,
+      unionBox(`#${prefix}-slices .checkers`).right,
       document.getElementById(`${prefix}-plane-picker`).getBoundingClientRect().right), prefix);
     const sepX = (await separatorInfo()).x;
     console.log(`${prefix}: separator x ${sepX.toFixed(1)}, grid/plane picker right ${gridRight.toFixed(1)}`);
@@ -431,10 +440,10 @@ try {
       exitCode = 1;
     }
     const counts = await page.evaluate((prefix) => ({
-      cells: document.querySelectorAll(`#${prefix}-checkers polygon`).length,
-      pieces: document.querySelectorAll(`#${prefix}-pieces > g`).length,
+      cells: document.querySelectorAll(`#${prefix}-slices .checkers polygon`).length,
+      pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
     }), prefix);
-    const size = await iconSize(`#${prefix}-pieces > g`);
+    const size = await iconSize(`#${prefix}-slices .pieces > g`);
     flatIconSize ??= size;
     console.log(`${prefix}: ${counts.cells} cells, ${counts.pieces} pieces; icon size cube ${cubeIconSize}, ${prefix} ${size}; widgets unmoved: ${boxes === boxesBefore}`);
     if (counts.cells !== cells || counts.pieces !== pieces) {
@@ -466,8 +475,8 @@ try {
     // the first square's fill must change; moving back restores it. In
     // Front, rank 3 is empty, so its pieces must be redrawn as none.
     const planeInfo = () => page.evaluate((prefix) => ({
-      fill: document.querySelector(`#${prefix}-checkers polygon`).getAttribute("fill"),
-      pieces: document.querySelectorAll(`#${prefix}-pieces > g`).length,
+      fill: document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("fill"),
+      pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
     }), prefix);
     const start = expected[field];
     const atStart = await planeInfo();
@@ -492,9 +501,9 @@ try {
     // Diagonals carried in on, so the overlay is already shown; toggle it
     // off and back on, leaving it on so the state checks are unaffected.
     const viewDiag = () => page.evaluate((prefix) => {
-      const g = document.getElementById(`${prefix}-diag-squares`);
-      const rects = [...g.querySelectorAll("polygon")];
-      return { display: g.getAttribute("display"), count: rects.length,
+      const gs = [...document.querySelectorAll(`#${prefix}-slices .diag-squares`)];
+      const rects = gs.flatMap((g) => [...g.querySelectorAll("polygon")]);
+      return { display: [...new Set(gs.map((g) => g.getAttribute("display")))].join(","), count: rects.length,
         colors: [...new Set(rects.map((r) => r.getAttribute("stroke")))] };
     }, prefix);
     const diagOn = await viewDiag();
@@ -545,7 +554,7 @@ try {
       const r = el.getBoundingClientRect();
       return { text: el.textContent, top: r.top, bottom: r.bottom,
         titleBottom: document.getElementById(`${prefix}-title`).getBoundingClientRect().bottom,
-        gridTop: document.getElementById(`${prefix}-checkers`).getBoundingClientRect().top };
+        gridTop: unionBox(`#${prefix}-slices .checkers`).top };
     }, { prefix });
     const sub = await subtitleInfo();
     console.log(`${prefix} subtitle: ${JSON.stringify(sub)}`);
@@ -568,9 +577,9 @@ try {
         selected: nums.filter((t) => t.getAttribute("opacity") === "1").map((t) => t.textContent).join(""),
         highlights: lit.length,
         caption: caption.textContent, captionRotate: caption.getAttribute("transform").startsWith("rotate(90 "),
-        rightOfGrid: g.getBoundingClientRect().left > document.querySelector(gridSel).getBoundingClientRect().right,
+        rightOfGrid: g.getBoundingClientRect().left > unionBox(gridSel).right,
       };
-    }, { pickerSel, gridSel: `#${prefix}-checkers` });
+    }, { pickerSel, gridSel: `#${prefix}-slices .checkers` });
     const max = PICKER_ORDER[field].length;
     const wantNumerals = Array.from({ length: max }, (_, i) => String(max - i)).join("");
     const info = await pickerInfo();
@@ -606,68 +615,69 @@ try {
     // above the grid, the plane picker right of it, the pieces all drawn,
     // and a click still selects. Basic puts the square grid back.
     const gridShape = () => page.evaluate((prefix) => {
-      const pts = document.querySelector(`#${prefix}-checkers polygon`).getAttribute("points")
+      const pts = document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("points")
         .split(" ").map((p) => p.split(",").map(Number));
       const deg = ([x0, y0], [x1, y1]) => Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
       const box = (id) => document.getElementById(id).getBoundingClientRect();
       return {
         rowLine: deg(pts[0], pts[1]), colLineDx: pts[3][0] - pts[0][0],
-        titleBottom: box(`${prefix}-subtitle`).bottom, gridTop: box(`${prefix}-checkers`).top,
-        gridRight: box(`${prefix}-checkers`).right, pickerLeft: box(`${prefix}-plane-picker`).left,
-        pieces: document.querySelectorAll(`#${prefix}-pieces > g`).length,
-        points: [...document.querySelectorAll(`#${prefix}-checkers polygon, #${prefix}-diag-squares polygon`)]
+        titleBottom: box(`${prefix}-subtitle`).bottom, gridTop: unionBox(`#${prefix}-slices .checkers`).top,
+        gridRight: unionBox(`#${prefix}-slices .checkers`).right, pickerLeft: box(`${prefix}-plane-picker`).left,
+        pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
+        points: [...document.querySelectorAll(`#${prefix}-slices .checkers polygon, #${prefix}-slices .diag-squares polygon`)]
           .map((p) => p.getAttribute("points")).join(" | "),
       };
     }, prefix);
     const wantTilt = { front: -20, side: 20, top: 0 }[prefix];
     await page.locator('#view-mode-picker [data-value="iso"]').click();
     const iso = await gridShape();
-    console.log(`${prefix} iso: row line ${iso.rowLine.toFixed(2)} deg (want ${wantTilt}), column line dx ${iso.colLineDx.toFixed(2)}; subtitle bottom ${iso.titleBottom.toFixed(1)}, grid top ${iso.gridTop.toFixed(1)}; grid right ${iso.gridRight.toFixed(1)}, picker left ${iso.pickerLeft.toFixed(1)}; ${iso.pieces} pieces`);
-    if (Math.abs(iso.rowLine - wantTilt) > 0.01 || Math.abs(iso.colLineDx) > 0.01 || !(iso.titleBottom <= iso.gridTop)
-        || !(iso.gridRight < iso.pickerLeft) || iso.pieces !== pieces) {
-      console.error(`FAIL: ${label} in Iso should tilt its row lines ${wantTilt} deg with vertical column lines, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
-      exitCode = 1;
-    }
-    await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
-    console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-iso.png`)}`);
-    await clickSquare(prefix, cols, clickAt.col, clickAt.row);
-    await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row}`, { ...expected, ...clickAt.cell });
-    await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
-    await checkState(`${prefix} iso after clicking the carried cell`, expected);
-    // Iso-X: Top and Side draw the same as in Iso. Front draws all 8 rank
-    // slices (25 squares each, rank 8 first), left to right along an axis
-    // tilted 20 degrees clockwise (down to the right), not touching, each an
-    // Iso slice (row lines -20 degrees, column lines vertical), all the same
-    // size, the selected rank's surrounded by a halo about half a cell wide
-    // (#front-halo, behind the slabs), with every rank's pieces; the
-    // subtitle above them and the plane picker right of them, left of the
-    // separator. Clicking a square in another slice selects only that rank
-    // (the cell's level and file stay), moving the halo to its slice;
-    // clicking a square in the haloed slice selects that cell. After the row
-    // (squares 200..224), the selected rank is also drawn flat: a square
-    // grid in the lower left corner, left-aligned with the row and below
-    // every slice it shares x with, with that rank's pieces (so the view
-    // draws the cube's pieces plus the selected rank's again); clicking it
-    // selects a cell. Each row slice is a slab one cell thick: 10 edge
-    // polygons (5 top, 5 left) per slice in #front-edges, only in Iso-X,
-    // reaching up and left of its face but not into the previous slice; the
-    // flat slice is left-aligned with the first slab's back edge.
-    const edgesBefore = await page.evaluate(() => document.querySelectorAll("#front-edges polygon").length);
-    if (edgesBefore !== 0) {
-      console.error(`FAIL: ${label} in Iso should draw no slab edges (found ${edgesBefore})`);
-      exitCode = 1;
-    }
-    await page.locator('#view-mode-picker [data-value="isoX"]').click();
-    const isoX = await gridShape();
     if (prefix !== "front") {
+      console.log(`${prefix} iso: row line ${iso.rowLine.toFixed(2)} deg (want ${wantTilt}), column line dx ${iso.colLineDx.toFixed(2)}; subtitle bottom ${iso.titleBottom.toFixed(1)}, grid top ${iso.gridTop.toFixed(1)}; grid right ${iso.gridRight.toFixed(1)}, picker left ${iso.pickerLeft.toFixed(1)}; ${iso.pieces} pieces`);
+      if (Math.abs(iso.rowLine - wantTilt) > 0.01 || Math.abs(iso.colLineDx) > 0.01 || !(iso.titleBottom <= iso.gridTop)
+          || !(iso.gridRight < iso.pickerLeft) || iso.pieces !== pieces) {
+        console.error(`FAIL: ${label} in Iso should tilt its row lines ${wantTilt} deg with vertical column lines, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
+        exitCode = 1;
+      }
+      await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
+      console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-iso.png`)}`);
+      await clickSquare(prefix, cols, clickAt.col, clickAt.row);
+      await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row}`, { ...expected, ...clickAt.cell });
+      await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
+      await checkState(`${prefix} iso after clicking the carried cell`, expected);
+      const edgesBefore = await page.evaluate((prefix) => document.querySelectorAll(`#${prefix}-slices .edges polygon`).length, prefix);
+      if (edgesBefore !== 0) {
+        console.error(`FAIL: ${label} in Iso should draw no slab edges (found ${edgesBefore})`);
+        exitCode = 1;
+      }
+      // Iso-X: Top and Side draw the same as in Iso.
+      await page.locator('#view-mode-picker [data-value="isoX"]').click();
+      const isoX = await gridShape();
       console.log(`${prefix} iso-x: same grid as iso ${isoX.points === iso.points}; ${isoX.pieces} pieces`);
       if (isoX.points !== iso.points || isoX.pieces !== iso.pieces) {
         console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso`);
         exitCode = 1;
       }
     } else {
+      // Iso: Front draws all 8 rank
+      // slices (25 squares each, rank 8 first), left to right along an axis
+      // tilted 20 degrees clockwise (down to the right), not touching, each an
+      // Iso slice (row lines -20 degrees, column lines vertical), all the same
+      // size, the selected rank's surrounded by a halo about half a cell wide
+      // (#front-halo, behind the slabs), with every rank's pieces; the
+      // subtitle above them and the plane picker right of them, left of the
+      // separator. Clicking a square in another slice selects only that rank
+      // (the cell's level and file stay), moving the halo to its slice;
+      // clicking a square in the haloed slice selects that cell. After the row
+      // (squares 200..224), the selected rank is also drawn flat: a square
+      // grid in the lower left corner, left-aligned with the row and below
+      // every slice it shares x with, with that rank's pieces (so the view
+      // draws the cube's pieces plus the selected rank's again); clicking it
+      // selects a cell. Each row slice is a slab one cell thick: 10 edge
+      // polygons (5 top, 5 left) per slice in #front-edges, only exploded,
+      // reaching up and left of its face but not into the previous slice; the
+      // flat slice is left-aligned with the first slab's back edge.
       const exploded = () => page.evaluate(() => {
-        const polys = [...document.querySelectorAll("#front-checkers polygon")];
+        const polys = [...document.querySelectorAll("#front-slices .checkers polygon")];
         const pts = polys.map((p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number)));
         const deg = ([x0, y0], [x1, y1]) => Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
         const slices = [];
@@ -681,7 +691,7 @@ try {
           });
         }
         const box = (id) => document.getElementById(id).getBoundingClientRect();
-        const ctm = document.getElementById("front-checkers").getScreenCTM();
+        const ctm = document.getElementById("front-slices").getScreenCTM();
         // The flat slice, and the pieces drawn inside it and inside the large
         // (row) slice, by their icons' translate.
         const flatPts = pts.slice(200);
@@ -691,18 +701,17 @@ try {
           minX: Math.min(...fx), maxX: Math.max(...fx), minY: Math.min(...fy), maxY: Math.max(...fy),
           rowLine: deg(flatPts[0][0], flatPts[0][1]), colLineDx: flatPts[0][3][0] - flatPts[0][0][0],
         } : null;
-        const iconAt = [...document.querySelectorAll("#front-pieces > g")].map((g) => {
+        const iconAt = [...document.querySelectorAll("#front-slices .pieces > g")].map((g) => {
           const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(g.getAttribute("transform"));
           return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
         }).filter(Boolean);
         const inBox = (b) => iconAt.filter((q) => q.x > b.minX && q.x < b.maxX && q.y > b.minY && q.y < b.maxY).length;
-        const edgePts = [...document.querySelectorAll("#front-edges polygon")]
+        const edgePts = [...document.querySelectorAll("#front-slices .edges polygon")]
           .map((p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number)));
         const edgeSlabs = [];
-        // All the slabs' top faces (5 each) come first, then their left faces.
-        const half = edgePts.length / 2;
-        for (let i = 0; i < half; i += 5) {
-          const ep = [...edgePts.slice(i, i + 5), ...edgePts.slice(half + i, half + i + 5)].flat();
+        // Each slab's 5 top faces, then its 5 left faces.
+        for (let i = 0; i < edgePts.length; i += 10) {
+          const ep = edgePts.slice(i, i + 10).flat();
           const xs = ep.map((q) => q[0]);
           edgeSlabs.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ep.map((q) => q[1])) });
         }
@@ -711,14 +720,14 @@ try {
           squares: polys.length, slices, flat,
           flatPieces: flat ? inBox(flat) : 0,
           slicePieces: slices.map(inBox),
-          pieces: document.querySelectorAll("#front-pieces > g").length,
-          subtitleBottom: box("front-subtitle").bottom, checkersTop: box("front-checkers").top,
-          checkersRight: box("front-checkers").right, pickerLeft: box("front-plane-picker").left,
+          pieces: document.querySelectorAll("#front-slices .pieces > g").length,
+          subtitleBottom: box("front-subtitle").bottom, checkersTop: unionBox("#front-slices .checkers").top,
+          checkersRight: unionBox("#front-slices .checkers").right, pickerLeft: box("front-plane-picker").left,
           pickerRight: box("front-plane-picker").right, sepX: box("widget-separator").left,
           pickerTop: box("front-plane-picker").top, pickerBottom: box("front-plane-picker").bottom,
-          checkersBottomRow: Math.max(...[...document.querySelectorAll("#front-edges polygon"), ...polys.slice(0, 200)]
+          checkersBottomRow: Math.max(...[...document.querySelectorAll("#front-slices .edges polygon"), ...polys.slice(0, 200)]
             .map((p) => p.getBoundingClientRect().bottom)),
-          edgesTop: box("front-edges").top,
+          edgesTop: unionBox("#front-slices .edges").top,
           frontTitleY: Number(document.getElementById("front-title").getAttribute("y")),
           topTitleY: Number(document.getElementById("top-title").getAttribute("y")),
           scale: ctm.a,
@@ -746,19 +755,19 @@ try {
         // close.
         const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 20) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
         const equal = widths.every((w) => Math.abs(w - widths[0]) < 0.5);
-        console.log(`front iso-x (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (cube ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
+        console.log(`front iso (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (cube ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
         const rankPieces = x.slicePieces[selIdx];
         if (x.squares !== 225 || x.slices.length !== 8 || !equal || !ordered
             || Math.abs(axisDeg - 20) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
             || !(x.checkersRight < x.pickerLeft) || !(x.pickerRight < x.sepX)) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should show 8 separate Iso rank slices, rank 8 first, along a +20 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
+          console.error(`FAIL: Front View in Iso (${name}) should show 8 separate Iso rank slices, rank 8 first, along a +20 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
           exitCode = 1;
         }
         const slabsClear = x.edgeSlabs.length === 8 && x.edgeSlabs.every((e, i) =>
           e.minX < x.slices[i].minX && (i === 0 || e.minX > x.slices[i - 1].maxX));
-        console.log(`front iso-x (${name}) slabs: ${x.edges} edge polygons; clear of each other ${slabsClear}`);
+        console.log(`front iso (${name}) slabs: ${x.edges} edge polygons; clear of each other ${slabsClear}`);
         if (x.edges !== 80 || !slabsClear) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should draw each of the 8 slices as a slab (10 edge polygons each) not touching the previous one`);
+          console.error(`FAIL: Front View in Iso (${name}) should draw each of the 8 slices as a slab (10 edge polygons each) not touching the previous one`);
           exitCode = 1;
         }
         // The halo surrounds the selected slab (face plus edges) by about half
@@ -767,18 +776,18 @@ try {
         const h = x.halo;
         const margins = h ? [slab.minX - h.minX, h.maxX - slab.maxX, slab.minY - h.minY, h.maxY - slab.maxY] : [];
         const haloOk = h && margins.every((m) => Math.abs(m - x.cell / 2) < 0.5);
-        console.log(`front iso-x (${name}) halo: ${h ? `margins ${margins.map((m) => m.toFixed(2)).join(" ")} (cell ${x.cell.toFixed(2)})` : "missing"}`);
+        console.log(`front iso (${name}) halo: ${h ? `margins ${margins.map((m) => m.toFixed(2)).join(" ")} (cell ${x.cell.toFixed(2)})` : "missing"}`);
         if (!haloOk) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
+          console.error(`FAIL: Front View in Iso (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
           exitCode = 1;
         }
         // The row sits high: its title level with Top View's, and the plane
         // picker centered on the row's height.
         const rowTop = Math.min(x.checkersTop, x.edgesTop);
         const pickerMid = (x.pickerTop + x.pickerBottom) / 2, rowMid = (rowTop + x.checkersBottomRow) / 2;
-        console.log(`front iso-x (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); picker center ${pickerMid.toFixed(1)}, row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
+        console.log(`front iso (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); picker center ${pickerMid.toFixed(1)}, row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
         if (Math.abs(x.frontTitleY - x.topTitleY) > 1 || Math.abs(pickerMid - rowMid) > 1) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should put its title level with Top View's and center the plane picker on the row's height`);
+          console.error(`FAIL: Front View in Iso (${name}) should put its title level with Top View's and center the plane picker on the row's height`);
           exitCode = 1;
         }
         const f = x.flat;
@@ -786,51 +795,132 @@ try {
         // The flat slice has a halo as wide as the slab's.
         const fh2 = x.flatHalo;
         const flatMargins = fh2 ? [f.minX - fh2.minX, fh2.maxX - f.maxX, f.minY - fh2.minY, fh2.maxY - f.maxY] : [];
-        console.log(`front iso-x (${name}) flat halo: ${fh2 ? `margins ${flatMargins.map((m) => m.toFixed(2)).join(" ")}` : "missing"}`);
+        console.log(`front iso (${name}) flat halo: ${fh2 ? `margins ${flatMargins.map((m) => m.toFixed(2)).join(" ")}` : "missing"}`);
         if (!fh2 || !flatMargins.every((m) => Math.abs(m - x.cell / 2) < 0.5)) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should surround the flat slice with a halo as wide as the selected slab's`);
+          console.error(`FAIL: Front View in Iso (${name}) should surround the flat slice with a halo as wide as the selected slab's`);
           exitCode = 1;
         }
         const clear = x.slices.every((sl) => sl.minX >= f.maxX || sl.maxY < f.minY);
-        console.log(`front iso-x (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
+        console.log(`front iso (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
             || Math.abs(f.minX - x.edgeSlabs[0].minX) > 0.5 || !clear || x.flatPieces !== rankPieces) {
-          console.error(`FAIL: Front View in Iso-X (${name}) should also draw rank ${selectedRank} flat (a square grid) at 80% size, left-aligned with rank 8's slab, below the row, with its pieces`);
+          console.error(`FAIL: Front View in Iso (${name}) should also draw rank ${selectedRank} flat (a square grid) at 80% size, left-aligned with rank 8's slab, below the row, with its pieces`);
           exitCode = 1;
         }
       };
       await checkExploded(CARRIED.rank, `rank ${CARRIED.rank} selected`);
-      await page.screenshot({ path: path.join(outDir, "screenshot-front-isox.png") });
-      console.log(`screenshot: ${path.join(outDir, "screenshot-front-isox.png")}`);
+      await page.screenshot({ path: path.join(outDir, "screenshot-front-iso.png") });
+      console.log(`screenshot: ${path.join(outDir, "screenshot-front-iso.png")}`);
       // Clicks the middle square (file 3, level 3) of the slice at index
       // `i` (rank 8 - i): square index i * 25 + 2 * 5 + 2.
       const clickMiddle = async (i) => {
         const target = await page.evaluate((i) => {
-          const r = document.querySelectorAll("#front-checkers polygon")[i * 25 + 12].getBoundingClientRect();
+          const r = document.querySelectorAll("#front-slices .checkers polygon")[i * 25 + 12].getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         }, i);
         await page.mouse.click(target.x, target.y);
       };
       await clickMiddle(3);
-      await checkState("front iso-x after clicking rank 5's (small) slice", { ...expected, rank: 5 });
+      await checkState("front iso after clicking rank 5's (small) slice", { ...expected, rank: 5 });
       await checkExploded(5, "rank 5 selected");
       await clickMiddle(3);
-      await checkState("front iso-x after clicking rank 5's (haloed) slice", { ...expected, level: 3, rank: 5, file: 3 });
+      await checkState("front iso after clicking rank 5's (haloed) slice", { ...expected, level: 3, rank: 5, file: 3 });
       // Clicking flat square (4, 2) selects file 4, level 2 of rank 5.
       {
         const target = await page.evaluate(() => {
-          const r = document.querySelectorAll("#front-checkers polygon")[200 + 5 + 3].getBoundingClientRect();
+          const r = document.querySelectorAll("#front-slices .checkers polygon")[200 + 5 + 3].getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         });
         await page.mouse.click(target.x, target.y);
       }
-      await checkState("front iso-x after clicking the flat slice's square 4,2", { ...expected, level: 2, rank: 5, file: 4 });
-      await page.screenshot({ path: path.join(outDir, "screenshot-front-isox-rank5.png") });
-      console.log(`screenshot: ${path.join(outDir, "screenshot-front-isox-rank5.png")}`);
+      await checkState("front iso after clicking the flat slice's square 4,2", { ...expected, level: 2, rank: 5, file: 4 });
+      await page.screenshot({ path: path.join(outDir, "screenshot-front-iso-rank5.png") });
+      console.log(`screenshot: ${path.join(outDir, "screenshot-front-iso-rank5.png")}`);
       await page.locator('#front-plane-picker [data-value="8"]').click();
-      await page.locator('#view-mode-picker [data-value="iso"]').click();
       await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
       await checkState("front back in iso, carried cell restored", expected);
+      // Iso-X: the Front View cycles through 3 views (data-iso-x-view on
+      // #front-view), each shown for its time: 1 (1200 ms), the 8 slabs
+      // pushed together into one solid block (each slab's face one cell
+      // along the axis from the one behind it); 2 (800 ms), halfway; 3
+      // (3000 ms), as in Iso; then 1 again. All three rows share Iso's
+      // center, and the title, plane picker and flat slice stay put. Iso
+      // doesn't cycle, and returning to Iso-X starts again at view 1.
+      const rowInfo = () => page.evaluate(() => {
+        const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+        const pts = [...document.querySelectorAll("#front-slices .checkers polygon")].map(parse);
+        const edgePts = [...document.querySelectorAll("#front-slices .edges polygon")].map(parse);
+        const faces = [];
+        for (let i = 0; i < Math.min(pts.length, 200); i += 25) {
+          const all = pts.slice(i, i + 25).flat();
+          faces.push({ x: all.reduce((t, q) => t + q[0], 0) / all.length, y: all.reduce((t, q) => t + q[1], 0) / all.length });
+        }
+        const rowPts = [...pts.slice(0, 200).flat(), ...edgePts.flat()];
+        const xs = rowPts.map((q) => q[0]), ys = rowPts.map((q) => q[1]);
+        const title = document.getElementById("front-title");
+        return {
+          view: document.getElementById("front-view").getAttribute("data-iso-x-view"),
+          squares: pts.length, edges: edgePts.length, faces,
+          cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
+          cell: Math.hypot(pts[0][1][0] - pts[0][0][0], pts[0][1][1] - pts[0][0][1]),
+          fixed: [title.getAttribute("x"), title.getAttribute("y"),
+            document.getElementById("front-plane-picker").getAttribute("transform"),
+            pts.slice(200).map((p) => p.join(";")).join(" ")].join(" | "),
+        };
+      });
+      const viewAttr = () => page.evaluate(() => document.getElementById("front-view").getAttribute("data-iso-x-view"));
+      const isoRow = await rowInfo();
+      const tClick = Date.now();
+      await page.locator('#view-mode-picker [data-value="isoX"]').click();
+      const at = {};
+      const waitView = async (v, timeout) => {
+        await page.waitForFunction((v) => document.getElementById("front-view").getAttribute("data-iso-x-view") === v,
+          v, { timeout, polling: 20 });
+        at[v] = Date.now() - tClick;
+      };
+      const views = {};
+      for (const [v, timeout] of [["1", 500], ["2", 3000], ["3", 3000]]) {
+        await waitView(v, timeout);
+        views[v] = await rowInfo();
+        await page.screenshot({ path: path.join(outDir, `screenshot-front-isox-${v}.png`) });
+        console.log(`screenshot: ${path.join(outDir, `screenshot-front-isox-${v}.png`)}`);
+      }
+      at.back = await (async () => {
+        await page.waitForFunction(() => document.getElementById("front-view").getAttribute("data-iso-x-view") === "1",
+          null, { timeout: 6000, polling: 20 });
+        return Date.now() - tClick;
+      })();
+      const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
+      const [s1, s2, s3] = ["1", "2", "3"].map((v) => spacing(views[v]));
+      const block = s1.every((d) => Math.abs(d - views["1"].cell) < 0.5);
+      const half = s2.every((d, i) => Math.abs(d - (s1[i] + s3[i]) / 2) < 0.5);
+      const asIso = views["3"].faces.every((q, i) => Math.abs(q.x - isoRow.faces[i].x) < 0.05 && Math.abs(q.y - isoRow.faces[i].y) < 0.05);
+      const centered = Object.values(views).every((r) => Math.abs(r.cx - isoRow.cx) < 1 && Math.abs(r.cy - isoRow.cy) < 1);
+      const fixed = Object.values(views).every((r) => r.fixed === isoRow.fixed);
+      const complete = Object.values(views).every((r) => r.squares === 225 && r.edges === 80);
+      // When each view appeared, from the click: view 2 after 1200 ms, view
+      // 3 after 2000, view 1 again after 5000 (polling and screenshots make
+      // these a little late).
+      const timing = at["1"] < 300 && Math.abs(at["2"] - 1200) < 400 && Math.abs(at["3"] - 2000) < 400
+        && Math.abs(at.back - 5000) < 500;
+      console.log(`front iso-x cycle: spacing view 1 ${s1[0].toFixed(1)} (cell ${views["1"].cell.toFixed(1)}), view 2 ${s2[0].toFixed(1)}, view 3 ${s3[0].toFixed(1)}; block ${block}, halfway ${half}, view 3 as iso ${asIso}; centered ${centered}; title/picker/flat fixed ${fixed}; complete ${complete}; seen at ${at["1"]}, ${at["2"]}, ${at["3"]}, back to 1 at ${at.back} ms`);
+      if (!block || !half || !asIso || !centered || !fixed || !complete || !timing) {
+        console.error("FAIL: Front View in Iso-X should cycle block (1200 ms) -> halfway (800 ms) -> exploded as in Iso (3000 ms), centered on Iso's row, with the title, plane picker and flat slice fixed");
+        exitCode = 1;
+      }
+      // Iso stops the cycle on view 3; Iso-X restarts it at view 1.
+      await page.locator('#view-mode-picker [data-value="iso"]').click();
+      const isoView = await viewAttr();
+      await page.waitForTimeout(1500);
+      const isoViewLater = await viewAttr();
+      await page.locator('#view-mode-picker [data-value="isoX"]').click();
+      const restart = await viewAttr();
+      console.log(`front iso: view ${isoView}, after 1500 ms ${isoViewLater}; back in iso-x: view ${restart}`);
+      if (isoView !== "3" || isoViewLater !== "3" || restart !== "1") {
+        console.error("FAIL: Iso should show the exploded row without cycling, and Iso-X should restart at view 1");
+        exitCode = 1;
+      }
+      await page.locator('#view-mode-picker [data-value="iso"]').click();
     }
     await page.locator('#view-mode-picker [data-value="basic"]').click();
     const basic = await gridShape();

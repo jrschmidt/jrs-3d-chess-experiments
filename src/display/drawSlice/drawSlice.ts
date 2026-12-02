@@ -30,7 +30,7 @@ import {
 // the columns' lines stay vertical. Views without one (top) draw the same in
 // every mode.
 //
-// In Iso-X, a view with `isoXExplode` (front) draws every plane at once,
+// In Iso and Iso-X, a view with `isoXExplode` (front) draws every plane at once,
 // each as its Iso slice, spread along `axis` from plane planeMax at the
 // left to plane 1 at the right, not touching, all the same size, shrunk so
 // the whole set fits left of the plane picker. The selected plane's slab is
@@ -46,11 +46,30 @@ import {
 // plane's front, and its depth runs one cell along `depth` (back, as in the
 // cube), showing a top face and a left face, one shaded parallelogram per
 // edge cell in that cell's checker color. The slabs don't touch.
+// Iso shows that fully exploded row. Iso-X cycles through ISO_X_VIEWS:
+// the same slabs pushed together into one solid block, then halfway, then
+// fully exploded, each shown for its time; the shorter rows are centered on
+// the fully exploded one, and the title, plane picker and flat slice stay
+// put. Each slice is drawn in its own group, back to front, so the block
+// hides what's inside it. The view's root carries the view shown
+// (1-based) as `data-iso-x-view`.
 // Otherwise Iso-X draws like Iso.
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
 const FLAT_SHRINK = 0.8;
+// The Iso-X cycle (Front View): how long each view shows, in ms. View 1
+// pushes the slabs together into one solid block, view 2 is halfway, view
+// 3 is fully exploded (as in Iso); then back to view 1.
+export const ISO_X_VIEW_1 = 1200;
+export const ISO_X_VIEW_2 = 800;
+export const ISO_X_VIEW_3 = 3000;
+// Each view's time, and how far exploded it is (0: touching, 1: as in Iso).
+const ISO_X_VIEWS = [
+  { ms: ISO_X_VIEW_1, explode: 0 },
+  { ms: ISO_X_VIEW_2, explode: 0.5 },
+  { ms: ISO_X_VIEW_3, explode: 1 },
+];
 const SLICE_VIEWS = {
   // The focus rank, seen from in front of it (white's side).
   "front-white": {
@@ -186,10 +205,10 @@ const forEachSliceSquare = (config, fn) => {
 
 // Builds one slice view, centered on the cube's bbox (pass it before the
 // widgets are merged in), which it fits inside, so it doesn't extend the
-// bbox. layout places the slices for the view mode (one, or in Iso-X with
-// `isoXExplode`, all of them); refresh colors the squares, draws the pieces
-// and highlights the focus level. Returns a ViewController (see
-// viewController.ts).
+// bbox. layout places the slices for the view mode (one, or exploded, all
+// of them); refresh colors the squares, draws the pieces, highlights the
+// focus level and, in Iso-X, runs the explode cycle. Returns a
+// ViewController (see viewController.ts).
 const buildSliceView = (config, bbox, state) => {
   const center = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
   const el = svgEl("g", { id: config.id, display: "none" });
@@ -198,10 +217,15 @@ const buildSliceView = (config, bbox, state) => {
   let plane = config.plane(state);
   let laidOutFor = null;
 
-  const exploded = (mode) => mode === "isoX" && Boolean(config.isoXExplode);
-  // The slices only move when the view mode changes, or, exploded, when
-  // the selected plane (the haloed slab) does.
-  const layoutKey = (mode, p) => exploded(mode) ? `${mode}|${p}` : mode;
+  // Exploded (Iso and Iso-X, with `isoXExplode`): every plane at once. In
+  // Iso-X the view cycles through ISO_X_VIEWS; `phase` is the view shown
+  // (1-based), and Iso always shows the last (fully exploded) one.
+  const exploded = (mode) => (mode === "iso" || mode === "isoX") && Boolean(config.isoXExplode);
+  let phase = 1;
+  const phaseOf = (mode) => mode === "isoX" ? phase : ISO_X_VIEWS.length;
+  // The slices move when the view mode changes, or, exploded, when the
+  // selected plane (the haloed slab) or the cycle's view does.
+  const layoutKey = (mode, p) => exploded(mode) ? `${mode}|${p}|${phaseOf(mode)}` : mode;
 
   // The grid's unscaled steps for the current view mode (see layout), and
   // for a flat slice. A placed slice is { plane, center, scale, flat? };
@@ -241,34 +265,25 @@ const buildSliceView = (config, bbox, state) => {
     const back = (q) => ({ x: q.x + d.x, y: q.y + d.y });
     return [...pts, back(pts[0]), back(pts[2]), back(pts[3])];
   };
-
-  // Each square's checker and diag square (inset as in the cube), the
-  // frames and the pieces, filled in by layout and refresh. Only the
-  // checkers take clicks; the diag squares, frames and pieces drawn over
-  // them pass clicks through.
-  const edgeGroup = svgEl("g", { id: `${config.prefix}-edges`, "pointer-events": "none" });
-  const edgeTopGroup = svgEl("g", { style: "filter: brightness(0.8)" });
-  const edgeLeftGroup = svgEl("g", { style: "filter: brightness(0.6)" });
-  edgeGroup.appendChild(edgeTopGroup);
-  edgeGroup.appendChild(edgeLeftGroup);
-  const checkerGroup = svgEl("g", { id: `${config.prefix}-checkers` });
-  const diagGroup = svgEl("g", {
-    id: `${config.prefix}-diag-squares`, display: state.show3dDiagonals ? "inline" : "none",
-    "pointer-events": "none",
+  const extent = (pts) => ({
+    minX: Math.min(...pts.map((q) => q.x)), maxX: Math.max(...pts.map((q) => q.x)),
+    minY: Math.min(...pts.map((q) => q.y)), maxY: Math.max(...pts.map((q) => q.y)),
   });
-  const frameGroup = svgEl("g", { id: `${config.prefix}-frame`, "pointer-events": "none" });
-  const piecesEl = svgEl("g", { id: `${config.prefix}-pieces`, "pointer-events": "none" });
-  // The selected slab's halo (exploded only), behind everything else.
+
+  // The selected slab's halo (exploded only), behind everything else. Then
+  // one group per placed slice, back to front (see layout), each holding
+  // its own edge faces, checkers, diag squares, frame and pieces, so a
+  // slice in front covers all of the slices behind it. Only the checkers
+  // take clicks; the rest pass clicks through.
   const haloGroup = svgEl("g", { id: `${config.prefix}-halo`, "pointer-events": "none" });
+  const slicesGroup = svgEl("g", { id: `${config.prefix}-slices` });
   el.appendChild(haloGroup);
-  el.appendChild(edgeGroup);
-  el.appendChild(checkerGroup);
-  el.appendChild(diagGroup);
-  el.appendChild(frameGroup);
-  el.appendChild(piecesEl);
+  el.appendChild(slicesGroup);
   let squares = [];
   let frameLines = [];
   let edgeSquares = [];
+  let diagGroups = [];
+  let pieceGroups = [];
 
   // The title, with the plane shown under it; placed by layout.
   const subtitleText = () => `${config.planeName} ${plane}`;
@@ -288,16 +303,24 @@ const buildSliceView = (config, bbox, state) => {
   el.appendChild(planePicker.el);
   const pickerGap = PITCH * 0.3;
 
-  // The slices to draw for `mode` with plane `selected` selected. Exploded:
-  // planes planeMax..1 left to right along the axis, sized and packed so
-  // they exactly fill the width from the bbox's left edge to a gap left of
-  // the plane picker (moved to the bbox's right edge), the row's top level
-  // with Top View's grid top (so the titles line up), leaving room below
-  // for the flat slice; each with room for its slab depth at its left; then
-  // the selected plane
-  // flat in the bbox's lower left corner (see flatSlice).
+  // The slices to draw for `mode` with plane `selected` selected, as
+  // { slices, frame }: `frame` is the extent the title and plane picker are
+  // placed around. Exploded, the fully exploded row (the last ISO_X_VIEWS
+  // entry) sets the scale, the frame and the flat slice: planes planeMax..1
+  // left to right along the axis, sized and packed so they exactly fill
+  // the width from the bbox's left edge to a gap left of the plane picker
+  // (moved to the bbox's right edge), the row's top level with Top View's
+  // grid top (so the titles line up), leaving room below for the flat
+  // slice; each with room for its slab depth at its left. The row drawn is
+  // the current view's: the same slabs, a fraction `explode` of the way
+  // from touching (one solid block) to fully exploded, centered on the
+  // fully exploded row. Then the selected plane flat in the bbox's lower
+  // left corner (see flatSlice).
   const placedSlices = (mode, selected) => {
-    if (!exploded(mode)) return [{ plane: null, center, scale: 1 }];
+    if (!exploded(mode)) {
+      const one = { plane: null, center, scale: 1 };
+      return { slices: [one], frame: extent(outerCorners(one)) };
+    }
     const { axis } = config.isoXExplode;
     const planes = Array.from({ length: config.planeMax }, (_, i) => config.planeMax - i);
     const availMinX = bbox.minX;
@@ -306,20 +329,29 @@ const buildSliceView = (config, bbox, state) => {
     const depthW = Math.abs(config.isoXExplode.depth.x) * PITCH;
     const n = planes.length;
     const scale = (availMaxX - availMinX - (n - 1) * EXPLODE_GAP) / ((unitW + depthW) * n);
-    let cursor = 0;
-    const slices = planes.map((p) => {
-      const w = unitW * scale, dw = depthW * scale;
-      const x = cursor + dw + w / 2;
-      cursor += dw + w + EXPLODE_GAP;
+    const w = unitW * scale, dw = depthW * scale;
+    // The row a fraction `explode` exploded, its first slab's back edge at
+    // x = 0 and its slab centers on the axis through the origin.
+    const rowAt = (explode) => planes.map((p, i) => {
+      const x = dw + w / 2 + i * (dw + explode * (w + EXPLODE_GAP));
       return { plane: p, center: { x, y: x * axis.y / axis.x }, scale, slab: true };
     });
-    const pts = slices.flatMap(slabCorners);
-    const minX = Math.min(...pts.map((q) => q.x));
-    const minY = Math.min(...pts.map((q) => q.y));
+    const shifted = (row, dx, dy) => row.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
+    const full = rowAt(1);
+    const fullExt = extent(full.flatMap(slabCorners));
     const rowTop = center.y - SLICE_VIEWS["top-view"].rows * PITCH / 2;
-    const dx = availMinX - minX, dy = rowTop - minY;
-    const row = slices.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
-    return [...row, flatSlice(row, selected)];
+    const row3 = shifted(full, availMinX - fullExt.minX, rowTop - fullExt.minY);
+    const frame = extent(row3.flatMap(slabCorners));
+    const { explode } = ISO_X_VIEWS[phaseOf(mode) - 1];
+    let row = row3;
+    if (explode !== 1) {
+      const part = rowAt(explode);
+      const ext = extent(part.flatMap(slabCorners));
+      row = shifted(part,
+        (frame.minX + frame.maxX) / 2 - (ext.minX + ext.maxX) / 2,
+        (frame.minY + frame.maxY) / 2 - (ext.minY + ext.maxY) / 2);
+    }
+    return { slices: [...row, flatSlice(row3, selected)], frame };
   };
 
   // The selected plane, flat, in the bbox's lower left corner: sized from
@@ -327,11 +359,7 @@ const buildSliceView = (config, bbox, state) => {
   // EXPLODE_GAP below every slab of `row` it shares any x with (found by
   // bisection, against the slabs' bounding boxes).
   const flatSlice = (row, selected) => {
-    const boxes = row.map((sl) => {
-      const pts = slabCorners(sl);
-      const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
-      return { minX: Math.min(...xs), maxX: Math.max(...xs), maxY: Math.max(...ys) };
-    });
+    const boxes = row.map((sl) => extent(slabCorners(sl)));
     const fits = (scale) => {
       const w = config.cols * PITCH * scale, h = config.rows * PITCH * scale;
       const top = bbox.maxY - h;
@@ -347,17 +375,14 @@ const buildSliceView = (config, bbox, state) => {
     return { plane: selected, flat: true, center: { x: bbox.minX + w / 2, y: bbox.maxY - h / 2 }, scale };
   };
 
-  // Rebuilds the squares and frames for `mode` with plane `selected`, and
+  // Rebuilds the slices' groups for `mode` with plane `selected`, and
   // places the title above them and the plane picker right of them.
   const layout = (mode, selected) => {
     laidOutFor = layoutKey(mode, selected);
+    el.setAttribute("data-iso-x-view", String(phaseOf(mode)));
     steps = gridSteps(config, mode);
-    const slices = placedSlices(mode, selected);
-    checkerGroup.replaceChildren();
-    diagGroup.replaceChildren();
-    frameGroup.replaceChildren();
-    edgeTopGroup.replaceChildren();
-    edgeLeftGroup.replaceChildren();
+    const { slices, frame } = placedSlices(mode, selected);
+    slicesGroup.replaceChildren();
     haloGroup.replaceChildren();
     // The selected slab's halo, and one of the same width around the flat
     // slice; each in its own group.
@@ -375,10 +400,26 @@ const buildSliceView = (config, bbox, state) => {
     squares = [];
     frameLines = [];
     edgeSquares = [];
-    const line = (a, b, attrs) => frameGroup.appendChild(svgEl("line", {
-      x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...attrs,
-    }));
+    diagGroups = [];
+    pieceGroups = [];
     for (const slice of slices) {
+      const sliceGroup = svgEl("g", { class: "slice" });
+      slicesGroup.appendChild(sliceGroup);
+      const edgeGroup = svgEl("g", { class: "edges", "pointer-events": "none" });
+      const edgeTopGroup = svgEl("g", { style: "filter: brightness(0.8)" });
+      const edgeLeftGroup = svgEl("g", { style: "filter: brightness(0.6)" });
+      edgeGroup.appendChild(edgeTopGroup);
+      edgeGroup.appendChild(edgeLeftGroup);
+      const checkerGroup = svgEl("g", { class: "checkers" });
+      const diagGroup = svgEl("g", { class: "diag-squares", "pointer-events": "none" });
+      const frameGroup = svgEl("g", { class: "frame", "pointer-events": "none" });
+      const piecesGroup = svgEl("g", { class: "pieces", "pointer-events": "none" });
+      for (const g of [edgeGroup, checkerGroup, diagGroup, frameGroup, piecesGroup]) sliceGroup.appendChild(g);
+      diagGroups.push(diagGroup);
+      pieceGroups.push(piecesGroup);
+      const line = (a, b, attrs) => frameGroup.appendChild(svgEl("line", {
+        x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...attrs,
+      }));
       // A slab's top and left faces: each edge cell's face edge swept back
       // by the slab depth.
       if (slice.slab) {
@@ -425,7 +466,7 @@ const buildSliceView = (config, bbox, state) => {
           "stroke-width": Math.max(1, DIAG_SQUARE_STROKE_WIDTH * slice.scale),
         });
         diagGroup.appendChild(diagEl);
-        squares.push({ slice, col, row, checkerEl, diagEl });
+        squares.push({ slice, col, row, checkerEl, diagEl, piecesGroup });
       });
 
       // The frame. With rows as levels: the two side edges, then one line
@@ -455,34 +496,61 @@ const buildSliceView = (config, bbox, state) => {
       }
     }
 
-    // The title above the highest corner of all the slices, centered on them.
-    const pts = slices.flatMap(slabCorners);
-    const minX = Math.min(...pts.map((q) => q.x)), maxX = Math.max(...pts.map((q) => q.x));
-    const gridTop = Math.min(...pts.map((q) => q.y));
-    const titleX = (minX + maxX) / 2;
-    const newTitle = buildViewTitle(config.title, titleX, gridTop - VIEW_SUBTITLE_LINE, `${config.prefix}-title`);
-    const newSubtitle = buildViewSubtitle(subtitleText(), titleX, gridTop, `${config.prefix}-subtitle`);
+    // The title above the highest corner of the frame and the flat slice,
+    // centered on them (exploded, the fully exploded row: it stays put while
+    // Iso-X cycles).
+    const pts = [
+      { x: frame.minX, y: frame.minY }, { x: frame.maxX, y: frame.maxY },
+      ...slices.filter((sl) => sl.flat).flatMap(slabCorners),
+    ];
+    const all = extent(pts);
+    const titleX = (all.minX + all.maxX) / 2;
+    const newTitle = buildViewTitle(config.title, titleX, all.minY - VIEW_SUBTITLE_LINE, `${config.prefix}-title`);
+    const newSubtitle = buildViewSubtitle(subtitleText(), titleX, all.minY, `${config.prefix}-subtitle`);
     titleEl.replaceWith(newTitle);
     subtitleEl.replaceWith(newSubtitle);
     titleEl = newTitle;
     subtitleEl = newSubtitle;
 
-    // Exploded, the picker moves right of the row and is centered on the
-    // row's height, its top kept inside the bbox.
+    // Exploded, the picker moves right of the frame and is centered on its
+    // height, its top kept inside the bbox.
     let pickerDx = 0, pickerDy = 0;
     if (exploded(mode)) {
-      const rowYs = slices.filter((sl) => sl.slab).flatMap(slabCorners).map((q) => q.y);
-      const rowMidY = (Math.min(...rowYs) + Math.max(...rowYs)) / 2;
-      pickerDx = maxX + pickerGap - planePicker.minX;
+      const rowMidY = (frame.minY + frame.maxY) / 2;
+      pickerDx = all.maxX + pickerGap - planePicker.minX;
       pickerDy = Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);
     }
     planePicker.el.setAttribute("transform", `translate(${pickerDx.toFixed(2)}, ${pickerDy.toFixed(2)})`);
   };
 
-  // Relays the slices out when the layout key has changed, then recolors
-  // every square, redraws the pieces and highlights the focus level's
-  // boundary lines.
+  // The Iso-X cycle: while the view is shown in Iso-X (with `isoXExplode`),
+  // show each of ISO_X_VIEWS for its time, then the next, wrapping around;
+  // otherwise stopped, set to start again at the first.
+  let lastState = state;
+  let timer = null;
+  const cycling = (s) => s.view === config.view && s.viewMode === "isoX" && Boolean(config.isoXExplode);
+  const syncCycle = (s) => {
+    if (!cycling(s)) {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      phase = 1;
+      return;
+    }
+    if (timer !== null) return;
+    const tick = () => {
+      phase = phase % ISO_X_VIEWS.length + 1;
+      timer = setTimeout(tick, ISO_X_VIEWS[phase - 1].ms);
+      refresh(lastState);
+    };
+    timer = setTimeout(tick, ISO_X_VIEWS[phase - 1].ms);
+  };
+
+  // Starts or stops the Iso-X cycle, relays the slices out when the layout
+  // key has changed, then recolors every square, redraws the pieces and
+  // highlights the focus level's boundary lines.
   const refresh = (state) => {
+    lastState = state;
+    syncCycle(state);
     plane = config.plane(state);
     if (layoutKey(state.viewMode, plane) !== laidOutFor) layout(state.viewMode, plane);
     subtitleEl.textContent = subtitleText();
@@ -490,13 +558,13 @@ const buildSliceView = (config, bbox, state) => {
     for (const { el: line, boundaryIndex } of frameLines) {
       line.setAttribute("stroke", perimeterStroke(boundaryIndex, state.level));
     }
-    diagGroup.setAttribute("display", state.show3dDiagonals ? "inline" : "none");
+    for (const g of diagGroups) g.setAttribute("display", state.show3dDiagonals ? "inline" : "none");
     for (const { slice, col, row, edgeEl } of edgeSquares) {
       const { rank, level, file } = config.cellAt(col, row, planeOf(slice));
       edgeEl.setAttribute("fill", checkerColor(level, isDarkCell(rank, level, file) ? "dark" : "light", state.level));
     }
-    piecesEl.replaceChildren();
-    for (const { slice, col, row, checkerEl, diagEl } of squares) {
+    for (const g of pieceGroups) g.replaceChildren();
+    for (const { slice, col, row, checkerEl, diagEl, piecesGroup } of squares) {
       const cell = config.cellAt(col, row, planeOf(slice));
       const { rank, level, file } = cell;
       const variant = isDarkCell(rank, level, file) ? "dark" : "light";
@@ -504,7 +572,7 @@ const buildSliceView = (config, bbox, state) => {
       diagEl.setAttribute("stroke", DIAG_COLORS[diagForCell(rank, level, file)]);
       const piece = pieceAt(cell);
       if (piece) {
-        const icon = renderPieceIcon(piece.type, piece.color, gridPoint(slice, col, row), piecesEl);
+        const icon = renderPieceIcon(piece.type, piece.color, gridPoint(slice, col, row), piecesGroup);
         if (slice.scale !== 1) {
           icon.setAttribute("transform", `${icon.getAttribute("transform")} scale(${slice.scale.toFixed(4)})`);
         }
@@ -522,5 +590,5 @@ const buildSliceView = (config, bbox, state) => {
 // its "not implemented" placeholder for them.
 export const buildSliceViews = (bbox, state) =>
   Object.fromEntries(Object.entries(SLICE_VIEWS).map(
-    ([view, config]) => [view, buildSliceView(config, bbox, state)],
+    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state)],
   ));
