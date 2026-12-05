@@ -156,16 +156,20 @@ CWD. It:
    same square again (now in the haloed slice) and confirms 3,5,3 is
    selected, then clicks flat square 4,2 and confirms 2,5,4 is selected
    (`screenshot-front-iso-rank5.png`), then restores rank 8 and the
-   carried cell. Then picks Iso-X and follows the Front View's cycle
-   (`data-iso-x-view` on `#front-view`): view 1 right away (the slabs
-   touching, one solid block: adjacent faces one cell apart), view 2 at
-   about 1200 ms (spacing halfway between views 1 and 3), view 3 at about
-   2000 ms (exactly Iso's row), view 1 again at about 5000 ms. Every view
-   must be centered on Iso's row, with all 225 squares and 80 edge
-   polygons, and the title, plane picker and flat slice unchanged
-   (screenshots `screenshot-front-isox-1/2/3.png`). Then picks Iso and
-   confirms the view stays at 3 (no cycling) for 1500 ms, and that Iso-X
-   restarts at view 1, and returns to Iso. Then picks Basic and confirms the grid is square
+   carried cell. Then picks Iso-X and follows the Front View's animation
+   (`data-iso-x-phase` and `data-iso-x-explode` on `#front-view`; slab
+   positions include each `.slice` group's translate): the block right away
+   (explode 0, adjacent faces one cell apart, the selected rank's halo at
+   opacity 0), a sample partway through the expansion (face spacing cell +
+   f × (exploded − cell)), the fully exploded row (exactly Iso's, halo
+   opacity 1), then the contraction and the block again. The phases must
+   start at about 800, 2000, 7000 and 7300 ms after the click; every sample
+   must be centered on Iso's row, with all 225 squares, 80 edge polygons and
+   the flat slice's halo, and the title, plane picker and flat slice
+   unchanged (screenshots `screenshot-front-isox-block/expanding/expanded.png`).
+   Then picks Iso and confirms it stays static and fully exploded for 1500
+   ms (`data-iso-x-phase` `static`), that Iso-X restarts at the block, and
+   returns to Iso. Then picks Basic and confirms the grid is square
    again. Finally clicks "Cube
    View" and confirms only `#cube` is shown, the cell is still 2,8,1, the
    diagonals are still on, and only `#cube-title` ("Cube View") is shown, above

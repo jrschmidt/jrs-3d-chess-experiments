@@ -46,30 +46,50 @@ import {
 // plane's front, and its depth runs one cell along `depth` (back, as in the
 // cube), showing a top face and a left face, one shaded parallelogram per
 // edge cell in that cell's checker color. The slabs don't touch.
-// Iso shows that fully exploded row. Iso-X cycles through ISO_X_VIEWS:
-// the same slabs pushed together into one solid block, then halfway, then
-// fully exploded, each shown for its time; the shorter rows are centered on
-// the fully exploded one, and the title, plane picker and flat slice stay
-// put. Each slice is drawn in its own group, back to front, so the block
-// hides what's inside it. The view's root carries the view shown
-// (1-based) as `data-iso-x-view`.
+// Iso shows that fully exploded row. Iso-X animates it in a loop (see
+// explodeAt): the slabs hold pushed together as one solid block, slide
+// apart (easing in and out) to the fully exploded row, hold there, then
+// slide back together, faster. The slabs stay centered on the fully
+// exploded row, and the title, plane picker and flat slice stay put. The
+// row is laid out fully exploded once; each frame only moves each slab's
+// group (and the selected slab's halo) by a translate. The selected
+// slab's halo fades in at the end of the expansion and out during the
+// contraction (the flat slice's halo always shows). Each slice is drawn in
+// its own group, back to front, so the block hides what's inside it. The
+// view's root carries the animation's phase and explode fraction as
+// `data-iso-x-phase` and `data-iso-x-explode`.
 // Otherwise Iso-X draws like Iso.
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
 const FLAT_SHRINK = 0.8;
-// The Iso-X cycle (Front View): how long each view shows, in ms. View 1
-// pushes the slabs together into one solid block, view 2 is halfway, view
-// 3 is fully exploded (as in Iso); then back to view 1.
-export const ISO_X_VIEW_1 = 1200;
-export const ISO_X_VIEW_2 = 800;
-export const ISO_X_VIEW_3 = 3000;
-// Each view's time, and how far exploded it is (0: touching, 1: as in Iso).
-const ISO_X_VIEWS = [
-  { ms: ISO_X_VIEW_1, explode: 0 },
-  { ms: ISO_X_VIEW_2, explode: 0.5 },
-  { ms: ISO_X_VIEW_3, explode: 1 },
-];
+// The Iso-X animation (Front View), in ms: hold the closed block, expand
+// into the exploded row, hold it, contract back into the block; then
+// again. The selected slab's halo fades in over the last ISO_X_HALO_FADE
+// of the expansion, and out over the contraction.
+export const ISO_X_HOLD_BLOCK = 800;
+export const ISO_X_EXPAND = 1200;
+export const ISO_X_HOLD_EXPANDED = 5000;
+export const ISO_X_CONTRACT = 300;
+export const ISO_X_HALO_FADE = 300;
+const easeInOut = (u) => (1 - Math.cos(Math.PI * u)) / 2;
+// The animation `ms` after it started: its phase, the explode fraction f
+// (0: the slabs touching, one solid block; 1: fully exploded, as in Iso)
+// and the selected slab's halo opacity.
+const explodeAt = (ms) => {
+  let t = ms % (ISO_X_HOLD_BLOCK + ISO_X_EXPAND + ISO_X_HOLD_EXPANDED + ISO_X_CONTRACT);
+  if (t < ISO_X_HOLD_BLOCK) return { phase: "block", f: 0, halo: 0 };
+  t -= ISO_X_HOLD_BLOCK;
+  if (t < ISO_X_EXPAND) {
+    const fade = Math.min(ISO_X_HALO_FADE, ISO_X_EXPAND);
+    return { phase: "expand", f: easeInOut(t / ISO_X_EXPAND), halo: Math.max(0, (t - (ISO_X_EXPAND - fade)) / fade) };
+  }
+  t -= ISO_X_EXPAND;
+  if (t < ISO_X_HOLD_EXPANDED) return { phase: "expanded", f: 1, halo: 1 };
+  t -= ISO_X_HOLD_EXPANDED;
+  const u = t / ISO_X_CONTRACT;
+  return { phase: "contract", f: 1 - easeInOut(u), halo: 1 - u };
+};
 const SLICE_VIEWS = {
   // The focus rank, seen from in front of it (white's side).
   "front-white": {
@@ -217,15 +237,12 @@ const buildSliceView = (config, bbox, state) => {
   let plane = config.plane(state);
   let laidOutFor = null;
 
-  // Exploded (Iso and Iso-X, with `isoXExplode`): every plane at once. In
-  // Iso-X the view cycles through ISO_X_VIEWS; `phase` is the view shown
-  // (1-based), and Iso always shows the last (fully exploded) one.
+  // Exploded (Iso and Iso-X, with `isoXExplode`): every plane at once,
+  // laid out fully exploded; Iso-X animates it (see applyExplode).
   const exploded = (mode) => (mode === "iso" || mode === "isoX") && Boolean(config.isoXExplode);
-  let phase = 1;
-  const phaseOf = (mode) => mode === "isoX" ? phase : ISO_X_VIEWS.length;
   // The slices move when the view mode changes, or, exploded, when the
-  // selected plane (the haloed slab) or the cycle's view does.
-  const layoutKey = (mode, p) => exploded(mode) ? `${mode}|${p}|${phaseOf(mode)}` : mode;
+  // selected plane (the haloed slab) does.
+  const layoutKey = (mode, p) => exploded(mode) ? `${mode}|${p}` : mode;
 
   // The grid's unscaled steps for the current view mode (see layout), and
   // for a flat slice. A placed slice is { plane, center, scale, flat? };
@@ -284,6 +301,12 @@ const buildSliceView = (config, bbox, state) => {
   let edgeSquares = [];
   let diagGroups = [];
   let pieceGroups = [];
+  // The exploded row's slab groups, in order, and the selected slab's halo
+  // group with its slab's index, moved by applyExplode; and `spread` (see
+  // placedSlices).
+  let slabGroups = [];
+  let haloSlabGroup = null;
+  let spread = 0;
 
   // The title, with the plane shown under it; placed by layout.
   const subtitleText = () => `${config.planeName} ${plane}`;
@@ -304,22 +327,20 @@ const buildSliceView = (config, bbox, state) => {
   const pickerGap = PITCH * 0.3;
 
   // The slices to draw for `mode` with plane `selected` selected, as
-  // { slices, frame }: `frame` is the extent the title and plane picker are
-  // placed around. Exploded, the fully exploded row (the last ISO_X_VIEWS
-  // entry) sets the scale, the frame and the flat slice: planes planeMax..1
+  // { slices, frame, spread }: `frame` is the extent the title and plane
+  // picker are placed around. Exploded, the fully exploded row: planes planeMax..1
   // left to right along the axis, sized and packed so they exactly fill
   // the width from the bbox's left edge to a gap left of the plane picker
   // (moved to the bbox's right edge), the row's top level with Top View's
   // grid top (so the titles line up), leaving room below for the flat
-  // slice; each with room for its slab depth at its left. The row drawn is
-  // the current view's: the same slabs, a fraction `explode` of the way
-  // from touching (one solid block) to fully exploded, centered on the
-  // fully exploded row. Then the selected plane flat in the bbox's lower
-  // left corner (see flatSlice).
+  // slice; each with room for its slab depth at its left; then the
+  // selected plane flat in the bbox's lower left corner (see flatSlice).
+  // `spread` is how much farther apart neighboring slabs' centers are,
+  // along x, fully exploded than touching (see applyExplode).
   const placedSlices = (mode, selected) => {
     if (!exploded(mode)) {
       const one = { plane: null, center, scale: 1 };
-      return { slices: [one], frame: extent(outerCorners(one)) };
+      return { slices: [one], frame: extent(outerCorners(one)), spread: 0 };
     }
     const { axis } = config.isoXExplode;
     const planes = Array.from({ length: config.planeMax }, (_, i) => config.planeMax - i);
@@ -330,28 +351,18 @@ const buildSliceView = (config, bbox, state) => {
     const n = planes.length;
     const scale = (availMaxX - availMinX - (n - 1) * EXPLODE_GAP) / ((unitW + depthW) * n);
     const w = unitW * scale, dw = depthW * scale;
-    // The row a fraction `explode` exploded, its first slab's back edge at
-    // x = 0 and its slab centers on the axis through the origin.
-    const rowAt = (explode) => planes.map((p, i) => {
-      const x = dw + w / 2 + i * (dw + explode * (w + EXPLODE_GAP));
+    // The row with its first slab's back edge at x = 0 and its slab centers
+    // on the axis through the origin, then moved into place.
+    const full = planes.map((p, i) => {
+      const x = dw + w / 2 + i * (dw + w + EXPLODE_GAP);
       return { plane: p, center: { x, y: x * axis.y / axis.x }, scale, slab: true };
     });
-    const shifted = (row, dx, dy) => row.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
-    const full = rowAt(1);
     const fullExt = extent(full.flatMap(slabCorners));
     const rowTop = center.y - SLICE_VIEWS["top-view"].rows * PITCH / 2;
-    const row3 = shifted(full, availMinX - fullExt.minX, rowTop - fullExt.minY);
-    const frame = extent(row3.flatMap(slabCorners));
-    const { explode } = ISO_X_VIEWS[phaseOf(mode) - 1];
-    let row = row3;
-    if (explode !== 1) {
-      const part = rowAt(explode);
-      const ext = extent(part.flatMap(slabCorners));
-      row = shifted(part,
-        (frame.minX + frame.maxX) / 2 - (ext.minX + ext.maxX) / 2,
-        (frame.minY + frame.maxY) / 2 - (ext.minY + ext.maxY) / 2);
-    }
-    return { slices: [...row, flatSlice(row3, selected)], frame };
+    const dx = availMinX - fullExt.minX, dy = rowTop - fullExt.minY;
+    const row = full.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
+    const frame = extent(row.flatMap(slabCorners));
+    return { slices: [...row, flatSlice(row, selected)], frame, spread: w + EXPLODE_GAP };
   };
 
   // The selected plane, flat, in the bbox's lower left corner: sized from
@@ -379,13 +390,16 @@ const buildSliceView = (config, bbox, state) => {
   // places the title above them and the plane picker right of them.
   const layout = (mode, selected) => {
     laidOutFor = layoutKey(mode, selected);
-    el.setAttribute("data-iso-x-view", String(phaseOf(mode)));
     steps = gridSteps(config, mode);
-    const { slices, frame } = placedSlices(mode, selected);
+    const { slices, frame, spread: rowSpread } = placedSlices(mode, selected);
+    spread = rowSpread;
+    slabGroups = [];
+    haloSlabGroup = null;
     slicesGroup.replaceChildren();
     haloGroup.replaceChildren();
-    // The selected slab's halo, and one of the same width around the flat
-    // slice; each in its own group.
+    // The selected slab's halo (faded and moved with its slab in Iso-X, see
+    // applyExplode), and one of the same width around the flat slice; each
+    // in its own group.
     const haloSlice = slices.find((sl) => sl.slab && sl.plane === selected);
     if (haloSlice) {
       const width = HALO_CELLS * PITCH * haloSlice.scale;
@@ -394,6 +408,7 @@ const buildSliceView = (config, bbox, state) => {
         if (!sl) continue;
         const g = svgEl("g", { id: `${config.prefix}-halo-${name}` });
         haloGroup.appendChild(g);
+        if (name === "slab") haloSlabGroup = { g, index: slices.indexOf(sl) };
         drawHalo(g, convexHull(slabCorners(sl)), width, `${config.prefix}-halo-${name}`);
       }
     }
@@ -405,6 +420,7 @@ const buildSliceView = (config, bbox, state) => {
     for (const slice of slices) {
       const sliceGroup = svgEl("g", { class: "slice" });
       slicesGroup.appendChild(sliceGroup);
+      if (slice.slab) slabGroups.push(sliceGroup);
       const edgeGroup = svgEl("g", { class: "edges", "pointer-events": "none" });
       const edgeTopGroup = svgEl("g", { style: "filter: brightness(0.8)" });
       const edgeLeftGroup = svgEl("g", { style: "filter: brightness(0.6)" });
@@ -523,36 +539,66 @@ const buildSliceView = (config, bbox, state) => {
     planePicker.el.setAttribute("transform", `translate(${pickerDx.toFixed(2)}, ${pickerDy.toFixed(2)})`);
   };
 
-  // The Iso-X cycle: while the view is shown in Iso-X (with `isoXExplode`),
-  // show each of ISO_X_VIEWS for its time, then the next, wrapping around;
-  // otherwise stopped, set to start again at the first.
-  let lastState = state;
-  let timer = null;
-  const cycling = (s) => s.view === config.view && s.viewMode === "isoX" && Boolean(config.isoXExplode);
-  const syncCycle = (s) => {
-    if (!cycling(s)) {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      phase = 1;
+  // Moves the exploded row to explode fraction f (see explodeAt): slab i
+  // (0 = plane planeMax) is translated along the axis so neighboring slabs'
+  // centers are `spread` (along x) closer per unit of 1 - f, keeping the
+  // row centered; the selected slab's halo moves with it at opacity `halo`.
+  // f = 1 puts every slab back where layout drew it.
+  const applyExplode = ({ phase, f, halo }) => {
+    el.setAttribute("data-iso-x-phase", phase);
+    el.setAttribute("data-iso-x-explode", f.toFixed(3));
+    if (!config.isoXExplode) return;
+    const { axis } = config.isoXExplode;
+    const n = slabGroups.length;
+    const offset = (i) => {
+      const dx = (f - 1) * spread * (i - (n - 1) / 2);
+      return `translate(${dx.toFixed(2)}, ${(dx * axis.y / axis.x).toFixed(2)})`;
+    };
+    slabGroups.forEach((g, i) => {
+      if (f === 1) g.removeAttribute("transform");
+      else g.setAttribute("transform", offset(i));
+    });
+    if (haloSlabGroup) {
+      if (f === 1) haloSlabGroup.g.removeAttribute("transform");
+      else haloSlabGroup.g.setAttribute("transform", offset(haloSlabGroup.index));
+      haloSlabGroup.g.setAttribute("opacity", halo.toFixed(3));
+    }
+  };
+  const STATIC = { phase: "static", f: 1, halo: 1 };
+
+  // The Iso-X animation: while the view is shown in Iso-X (with
+  // `isoXExplode`), a requestAnimationFrame loop moves the row to
+  // explodeAt(time since it started); otherwise stopped (the row still,
+  // fully exploded), to start again from the block.
+  let startedAt = null;
+  let rafId = null;
+  const animating = (s) => s.view === config.view && s.viewMode === "isoX" && Boolean(config.isoXExplode);
+  const current = () => startedAt === null ? STATIC : explodeAt(performance.now() - startedAt);
+  const syncAnimation = (s) => {
+    if (!animating(s)) {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = null;
+      startedAt = null;
       return;
     }
-    if (timer !== null) return;
-    const tick = () => {
-      phase = phase % ISO_X_VIEWS.length + 1;
-      timer = setTimeout(tick, ISO_X_VIEWS[phase - 1].ms);
-      refresh(lastState);
+    if (rafId !== null) return;
+    startedAt = performance.now();
+    const step = () => {
+      applyExplode(current());
+      rafId = requestAnimationFrame(step);
     };
-    timer = setTimeout(tick, ISO_X_VIEWS[phase - 1].ms);
+    rafId = requestAnimationFrame(step);
   };
 
-  // Starts or stops the Iso-X cycle, relays the slices out when the layout
-  // key has changed, then recolors every square, redraws the pieces and
-  // highlights the focus level's boundary lines.
+  // Starts or stops the Iso-X animation, relays the slices out when the
+  // layout key has changed (keeping the animation's place), then recolors
+  // every square, redraws the pieces and highlights the focus level's
+  // boundary lines.
   const refresh = (state) => {
-    lastState = state;
-    syncCycle(state);
+    syncAnimation(state);
     plane = config.plane(state);
     if (layoutKey(state.viewMode, plane) !== laidOutFor) layout(state.viewMode, plane);
+    applyExplode(current());
     subtitleEl.textContent = subtitleText();
     planePicker.setValue(plane);
     for (const { el: line, boundaryIndex } of frameLines) {
