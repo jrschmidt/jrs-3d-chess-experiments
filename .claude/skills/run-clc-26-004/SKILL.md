@@ -129,17 +129,29 @@ CWD. It:
    Each slice is drawn in its own group under `#<view>-slices`, with
    classes `checkers`, `edges`, `diag-squares`, `frame` and `pieces`
    (selectors like `#<view>-slices .checkers polygon`; the driver's
-   `unionBox(sel)` merges their client rects). For Side, Top and Top View
-   Slant it checks the grid (`.checkers polygon` points): Side's row lines
-   tilt +20 degrees (clockwise), Top's stay level, and column lines stay
-   vertical; Top View Slant is the cube's top face in every mode (row
-   lines -20 degrees, column lines -160, up to the left, and the same
-   points in Basic, Iso, Iso-X and Basic again);
-   the subtitle is still above the grid, the plane picker right of it,
-   every piece drawn and no slab edges (screenshots
-   `screenshot-<view>-iso.png`). Clicks a square and the carried cell's
-   square again to confirm clicks still select in Iso, then picks Iso-X:
-   Side, Top and Top View Slant must draw the same grid as in Iso. Front in Iso must draw
+   `unionBox(sel)` merges their client rects). Top View Slant in Basic must
+   be the cube's top face (row lines -20 degrees, column lines -160, up to
+   the left). For Side it checks the grid (`.checkers polygon` points): row
+   lines tilt +20 degrees (clockwise) and column lines stay vertical; the
+   subtitle is still above the grid, the plane picker right of it, every
+   piece drawn and no slab edges (screenshots `screenshot-side-iso.png`).
+   Clicks a square and the carried cell's square again to confirm clicks
+   still select in Iso, then picks Iso-X: Side must draw the same grid as
+   in Iso. Top and Top View Slant in Iso must draw their 5 levels exploded:
+   6 `.slice` groups of 40 squares (levels 5..1, then the selected level
+   flat). Top: a row along a 20 degree axis, no edge polygons; Top View
+   Slant: a left-aligned vertical stack, 13 edge polygons per slab. Slices
+   don't overlap; the selected level's slice is inside its halo
+   (`#<view>-halo-slab`) and the flat slice has one (`#<view>-halo-flat`);
+   the flat slice is at the left edge, clear of every slice, Top's taller
+   than wide with rank 8, file 1 at its top left, Top View Slant's wider
+   than tall with it at its bottom left; subtitle above everything, plane
+   picker right of the row and left of the separator; pieces are the
+   cube's plus the flat slice's (screenshots `screenshot-<view>-iso.png`).
+   Clicking a square in level 5's slice selects only level 5 (the halo
+   moves there); clicking 2,7 in it selects 5,7,2; picking the level back
+   and clicking the flat slice's 2,8,1 square restores the cell. Iso-X
+   must draw the same, with `data-iso-x-phase` `static`. Front in Iso must draw
    all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each an Iso
    slice, all the same size, the selected rank's slab surrounded by a halo half a

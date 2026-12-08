@@ -616,11 +616,12 @@ try {
     await page.locator(`${pickerSel} [data-value="${start}"]`).click();
     await checkState(`${prefix} after plane picker back to ${start}`, expected);
 
-    // In Iso view mode, Front's row lines tilt TILT_DEGREES (20) up to the
-    // right (counterclockwise) and Side's down to the right (clockwise),
-    // while column lines stay vertical; Top doesn't change. The title stays
+    // In Iso view mode, Side's row lines tilt TILT_DEGREES (20) down to the
+    // right (clockwise), while column lines stay vertical. The title stays
     // above the grid, the plane picker right of it, the pieces all drawn,
-    // and a click still selects. Basic puts the square grid back.
+    // and a click still selects. Front, Top and Top View Slant explode
+    // (below). Basic puts the square grid back (Top View Slant: its slanted
+    // grid).
     const gridShape = () => page.evaluate((prefix) => {
       const pts = document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("points")
         .split(" ").map((p) => p.split(",").map(Number));
@@ -635,25 +636,24 @@ try {
           .map((p) => p.getAttribute("points")).join(" | "),
       };
     }, prefix);
-    // Top View Slant is the cube's top face in every mode: row lines (along
-    // the files) at -20 deg, column lines (along the ranks) at -160 deg (up
-    // to the left), the same grid in Basic, Iso and Iso-X.
-    const wantTilt = { front: -20, side: 20, top: 0, "top-slant": -20 }[prefix];
+    // Top View Slant in Basic is the cube's top face: row lines (along the
+    // files) at -20 deg, column lines (along the ranks) at -160 deg (up to
+    // the left).
     const slantBasic = slant ? await gridShape() : null;
-    await page.locator('#view-mode-picker [data-value="iso"]').click();
-    const iso = await gridShape();
     if (slant) {
-      console.log(`top-slant: column line ${iso.colLine.toFixed(2)} deg (want -160); same grid in basic and iso ${slantBasic.points === iso.points}`);
-      if (Math.abs(iso.colLine + 160) > 0.01 || slantBasic.points !== iso.points) {
-        console.error("FAIL: Top View Slant should draw the cube's top face (column lines at -160 deg), the same in Basic and Iso");
+      console.log(`top-slant basic: row line ${slantBasic.rowLine.toFixed(2)} deg (want -20), column line ${slantBasic.colLine.toFixed(2)} deg (want -160)`);
+      if (Math.abs(slantBasic.rowLine + 20) > 0.01 || Math.abs(slantBasic.colLine + 160) > 0.01) {
+        console.error("FAIL: Top View Slant in Basic should draw the cube's top face (row lines at -20 deg, column lines at -160 deg)");
         exitCode = 1;
       }
     }
-    if (prefix !== "front") {
-      console.log(`${prefix} iso: row line ${iso.rowLine.toFixed(2)} deg (want ${wantTilt}), column line dx ${iso.colLineDx.toFixed(2)}; subtitle bottom ${iso.titleBottom.toFixed(1)}, grid top ${iso.gridTop.toFixed(1)}; grid right ${iso.gridRight.toFixed(1)}, picker left ${iso.pickerLeft.toFixed(1)}; ${iso.pieces} pieces`);
-      if (Math.abs(iso.rowLine - wantTilt) > 0.01 || (!slant && Math.abs(iso.colLineDx) > 0.01) || !(iso.titleBottom <= iso.gridTop)
+    await page.locator('#view-mode-picker [data-value="iso"]').click();
+    const iso = await gridShape();
+    if (prefix === "side") {
+      console.log(`${prefix} iso: row line ${iso.rowLine.toFixed(2)} deg (want 20), column line dx ${iso.colLineDx.toFixed(2)}; subtitle bottom ${iso.titleBottom.toFixed(1)}, grid top ${iso.gridTop.toFixed(1)}; grid right ${iso.gridRight.toFixed(1)}, picker left ${iso.pickerLeft.toFixed(1)}; ${iso.pieces} pieces`);
+      if (Math.abs(iso.rowLine - 20) > 0.01 || Math.abs(iso.colLineDx) > 0.01 || !(iso.titleBottom <= iso.gridTop)
           || !(iso.gridRight < iso.pickerLeft) || iso.pieces !== pieces) {
-        console.error(`FAIL: ${label} in Iso should tilt its row lines ${wantTilt} deg with ${slant ? "column lines at -160 deg" : "vertical column lines"}, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
+        console.error(`FAIL: ${label} in Iso should tilt its row lines 20 deg with vertical column lines, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
@@ -667,12 +667,117 @@ try {
         console.error(`FAIL: ${label} in Iso should draw no slab edges (found ${edgesBefore})`);
         exitCode = 1;
       }
-      // Iso-X: Top, Top View Slant and Side draw the same as in Iso.
+      // Iso-X: Side draws the same as in Iso.
       await page.locator('#view-mode-picker [data-value="isoX"]').click();
       const isoX = await gridShape();
       console.log(`${prefix} iso-x: same grid as iso ${isoX.points === iso.points}; ${isoX.pieces} pieces`);
       if (isoX.points !== iso.points || isoX.pieces !== iso.pieces) {
         console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso`);
+        exitCode = 1;
+      }
+    } else if (prefix === "top" || slant) {
+      // Iso: Top and Top View Slant draw all 5 level slices (40 squares
+      // each, level 5 first, one `.slice` group each) and then the selected
+      // level flat (a 6th group). Top: flat rectangles, left to right along
+      // an axis tilted 20 degrees down to the right, no slab edges. Top View
+      // Slant: slanted slabs stacked top to bottom, left-aligned, each with
+      // 13 edge polygons (5 rank-1 faces, 8 file-1 faces). Slices don't
+      // overlap. The selected level's slice and the flat slice have halos
+      // (#<prefix>-halo-slab, #<prefix>-halo-flat). The flat slice sits at
+      // the left edge, clear of every slice: Top's is 5 wide and 8 tall
+      // (rank 8 at the top), Top View Slant's 8 wide and 5 tall, rank 8 at
+      // the left and file 1 at the bottom. The subtitle is above everything,
+      // the plane picker right of the row and left of the separator. Pieces:
+      // the cube's, plus the selected level's again in the flat slice.
+      // Clicking a square in another level's slice selects only that level;
+      // in the selected slice or the flat slice it selects the cell. Iso-X
+      // draws the same, without animating.
+      const totalPieces = await page.evaluate(() => document.querySelectorAll("#cube > g[transform]").length);
+      const sepX = (await separatorInfo()).x;
+      const topInfo = () => page.evaluate((prefix) => {
+        const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+        const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)];
+        const halo = (name) => document.getElementById(`${prefix}-halo-${name}`);
+        const flatPolys = groups[5] ? [...groups[5].querySelectorAll(".checkers polygon")] : [];
+        return {
+          groups: groups.length,
+          squares: groups.map((g) => g.querySelectorAll(".checkers polygon").length),
+          edges: groups.map((g) => g.querySelectorAll(".edges polygon").length),
+          boxes: groups.map((g) => rect(g)),
+          haloSlab: halo("slab") ? rect(halo("slab")) : null,
+          haloFlat: Boolean(halo("flat")?.childElementCount),
+          corner: flatPolys[35] ? rect(flatPolys[35]) : null,
+          pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
+          flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
+          subtitleBottom: rect(document.getElementById(`${prefix}-subtitle`)).bottom,
+          picker: rect(document.getElementById(`${prefix}-plane-picker`)),
+          phase: document.getElementById(`${prefix}-view`).getAttribute("data-iso-x-phase"),
+          points: [...document.querySelectorAll(`#${prefix}-slices .checkers polygon`)].map((p) => p.getAttribute("points")).join(" | "),
+        };
+      }, prefix);
+      const t = await topInfo();
+      const row = t.boxes.slice(0, 5), flat = t.boxes[5];
+      const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
+      const separate = row.slice(1).every((b, i) => slant
+        ? b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1
+        : b.left > row[i].right && mid(b).y > mid(row[i]).y);
+      const axisDeg = Math.atan2(mid(row[4]).y - mid(row[0]).y, mid(row[4]).x - mid(row[0]).x) * 180 / Math.PI;
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const selected = row[5 - expected.level];
+      const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
+        && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
+      const flatShape = slant ? flat.right - flat.left > flat.bottom - flat.top : flat.bottom - flat.top > flat.right - flat.left;
+      // The (rank 8, file 1) square: Top's top left corner, Top View Slant's bottom left.
+      const cell = t.corner ? t.corner.right - t.corner.left : 0;
+      const cornerOk = t.corner && t.corner.left - flat.left < 2
+        && (slant ? flat.bottom - t.corner.bottom < 2 : t.corner.top - flat.top < 2);
+      const checks = {
+        squares: t.groups === 6 && t.squares.every((n) => n === 40),
+        edges: t.edges.slice(0, 5).every((n) => n === (slant ? 13 : 0)) && t.edges[5] === 0,
+        separate, axis: slant || Math.abs(axisDeg - 20) < 1,
+        halo: Boolean(haloOnSelected) && t.haloFlat,
+        flat: row.every((b) => !overlaps(b, flat)) && flat.left <= Math.min(...row.map((b) => b.left)) + 1 && flatShape && cornerOk,
+        title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
+        picker: t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX,
+        pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
+      };
+      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; axis ${slant ? "vertical" : axisDeg.toFixed(2) + " deg"}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
+      if (Object.values(checks).some((ok) => !ok)) {
+        console.error(`FAIL: ${label} in Iso should draw its 5 levels exploded (${slant ? "stacked slabs" : "a row along 20 deg"}), the selected one haloed, the selected level flat at the left, title above and picker right`);
+        exitCode = 1;
+      }
+      await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
+      console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-iso.png`)}`);
+      // Clicks: the slice groups are level 5..1, then the flat slice (6th).
+      const clickIn = async (groupIndex, col, row) => {
+        const c = await page.evaluate(({ prefix, groupIndex, i }) => {
+          const r = document.querySelectorAll(`#${prefix}-slices > .slice`)[groupIndex]
+            .querySelectorAll(".checkers polygon")[i].getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        }, { prefix, groupIndex, i: (row - 1) * cols + (col - 1) });
+        await page.mouse.click(c.x, c.y);
+      };
+      await clickIn(0, 2, 3);
+      await checkState(`${prefix} iso after clicking a square in level 5's slice`, { ...expected, level: 5 });
+      const moved = await topInfo();
+      const haloMoved = moved.haloSlab && moved.haloSlab.top < moved.boxes[0].top && moved.haloSlab.bottom > moved.boxes[0].bottom;
+      await clickIn(0, clickAt.col, clickAt.row);
+      await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, level: 5 });
+      await page.locator(`#${prefix}-plane-picker [data-value="${expected.level}"]`).click();
+      await clickIn(5, carriedAt.col, carriedAt.row);
+      await checkState(`${prefix} iso after clicking the carried cell in the flat slice`, expected);
+      if (!haloMoved) {
+        console.error(`FAIL: ${label} in Iso should move the halo to level 5's slice when it is picked`);
+        exitCode = 1;
+      }
+      // Iso-X: the same, still.
+      const isoBefore = await topInfo();
+      await page.locator('#view-mode-picker [data-value="isoX"]').click();
+      await page.waitForTimeout(300);
+      const isoX = await topInfo();
+      console.log(`${prefix} iso-x: same as iso ${isoX.points === isoBefore.points}; phase ${isoX.phase}`);
+      if (isoX.points !== isoBefore.points || isoX.phase !== "static") {
+        console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso, without animating`);
         exitCode = 1;
       }
     } else {
