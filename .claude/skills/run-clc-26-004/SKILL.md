@@ -86,13 +86,15 @@ CWD. It:
    separator line (`#widget-separator`, panel-outline stroke
    `rgba(255,255,255,0.25)`, width 1) runs the page's height between the
    cube and the widget column.
-6. For each slice view (Front, Top, Side, in that order): clicks the view
-   in the view-option widget, carrying in the cell picked in step 5 (the
-   black Triton at 2,8,1, with diagonals on). Confirms only its group
-   (`#front-view`, `#top-view`, `#side-view`) is shown and no widget moved.
-   Checks its cell and piece counts for the carried plane (Front rank 8:
-   25/25, Top level 2: 40/20, Side file 1: 40/20), and that its icons match
-   the other flat views' size, and that its grid and plane picker are left
+6. For each slice view (Front, Top, Top View Slant, Side, in that order):
+   clicks the view in the view-option widget, carrying in the cell picked in
+   step 5 (the black Triton at 2,8,1, with diagonals on). Confirms only its
+   group (`#front-view`, `#top-view`, `#top-slant-view`, `#side-view`) is
+   shown and no widget moved. Checks its cell and piece counts for the
+   carried plane (Front rank 8: 25/25, Top and Top View Slant level 2:
+   40/20, Side file 1: 40/20), and that its icons match the other flat
+   views' size (Top View Slant's are shrunk with its grid: smaller, but
+   more than 80% of it), and that its grid and plane picker are left
    of the separator line. In Front it also checks that the cube's
    icons are no larger than that, and that the cell display
    still shows the Triton at 2,8,1 and its diag color (diagonals carry
@@ -108,7 +110,7 @@ CWD. It:
    the view's `.diag-squares` group is already shown, one square per cell
    in the cube overlay's colors (screenshots `screenshot-<view>-diag-on.png`),
    then toggles the diagonals off (hidden) and back on (shown). Then clicks one square
-   in the view (Front 4,3 → cell 3,8,4; Top 2,7 → 2,7,2; Side 3,4 →
+   in the view (Front 4,3 → cell 3,8,4; Top and Top View Slant 2,7 → 2,7,2; Side 3,4 →
    4,6,1), confirming the cell indicator cube and cell display show that cell,
    the plane and view are unchanged (screenshots
    `screenshot-<view>-clicked.png`), and clicks the 2,8,1 square (under a
@@ -127,14 +129,17 @@ CWD. It:
    Each slice is drawn in its own group under `#<view>-slices`, with
    classes `checkers`, `edges`, `diag-squares`, `frame` and `pieces`
    (selectors like `#<view>-slices .checkers polygon`; the driver's
-   `unionBox(sel)` merges their client rects). For Side and Top it checks
-   the grid (`.checkers polygon` points): Side's row lines tilt +20
-   degrees (clockwise), Top's stay level, and column lines stay vertical;
+   `unionBox(sel)` merges their client rects). For Side, Top and Top View
+   Slant it checks the grid (`.checkers polygon` points): Side's row lines
+   tilt +20 degrees (clockwise), Top's stay level, and column lines stay
+   vertical; Top View Slant is the cube's top face in every mode (row
+   lines -20 degrees, column lines -160, up to the left, and the same
+   points in Basic, Iso, Iso-X and Basic again);
    the subtitle is still above the grid, the plane picker right of it,
    every piece drawn and no slab edges (screenshots
    `screenshot-<view>-iso.png`). Clicks a square and the carried cell's
    square again to confirm clicks still select in Iso, then picks Iso-X:
-   Side and Top must draw the same grid as in Iso. Front in Iso must draw
+   Side, Top and Top View Slant must draw the same grid as in Iso. Front in Iso must draw
    all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each an Iso
    slice, all the same size, the selected rank's slab surrounded by a halo half a
@@ -259,9 +264,9 @@ No test suite exists in this repo.
     per numeral, in drawn order (level 5..1, rank 8..1, file 1..5). The
     selected numeral's `<text>` has `opacity="1"`, the others `0.6`.
   - `#diag-toggle`: a single match.
-  - `#view-option`: one per row, in order Cube, Front, Top, Side.
+  - `#view-option`: one per row, in order Cube, Front, Top, Top View Slant, Side.
 - **The view groups are toggled via `display`.** The SVG's view groups
-  (`#cube`, `#front-view`, `#top-view`, `#side-view`, `#not-implemented`)
+  (`#cube`, `#front-view`, `#top-view`, `#top-slant-view`, `#side-view`, `#not-implemented`)
   are shown and hidden through their `display` attribute; there's no
   on-page view label or displayState readout.
 - **Spawn the vite binary directly, not `npx vite`/`npm run dev`.** The

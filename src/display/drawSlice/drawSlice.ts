@@ -59,6 +59,12 @@ import {
 // view's root carries the animation's phase and explode fraction as
 // `data-iso-x-phase` and `data-iso-x-explode`.
 // Otherwise Iso-X draws like Iso.
+//
+// A view with `slant` (Top View Slant) draws its grid as the cube's top
+// face: columns (files) along `slant.col`, up and to the right, rows
+// (ranks) along `slant.row`, up and to the left, in every view mode. It is
+// shrunk so it fits the bbox's width with the plane picker right of it,
+// its left corner on the bbox's left edge, centered on the bbox's height.
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
@@ -127,11 +133,27 @@ const SLICE_VIEWS = {
     plane: (state) => state.level ?? LEVEL_MAX,
     cellAt: (col, row, level) => ({ rank: row, level, file: col }),
   },
+  // Top View as the cube's top face (see `slant` above): rank 1, file 1 at
+  // the bottom corner, files up to the right, ranks up to the left.
+  "top-slant": {
+    id: "top-slant-view", prefix: "top-slant", cols: FILE_MAX, rows: RANK_MAX, rowsAreLevels: false,
+    title: "Top View Slant", planeName: "Level", planeField: "level", planeLabel: "LEVEL", planeMax: LEVEL_MAX,
+    plane: (state) => state.level ?? LEVEL_MAX,
+    cellAt: (col, row, level) => ({ rank: row, level, file: col }),
+    slant: {
+      col: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
+      row: { x: -Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
+    },
+  },
 };
 
 // The screen step for one column and one row of a slice view's grid in
 // view mode `viewMode` (see the Iso note above SLICE_VIEWS).
 const gridSteps = (config, viewMode) => {
+  if (config.slant) {
+    const { col, row } = config.slant;
+    return { col: { x: col.x * PITCH, y: col.y * PITCH }, row: { x: row.x * PITCH, y: row.y * PITCH } };
+  }
   const step = viewMode !== "basic" && config.isoColStep;
   return {
     col: step ? { x: step.x * PITCH, y: step.y * PITCH } : { x: PITCH, y: 0 },
@@ -338,6 +360,14 @@ const buildSliceView = (config, bbox, state) => {
   // `spread` is how much farther apart neighboring slabs' centers are,
   // along x, fully exploded than touching (see applyExplode).
   const placedSlices = (mode, selected) => {
+    if (config.slant) {
+      // Fit the width left of the picker; left corner on the bbox's edge.
+      const unit = extent(outerCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1 }));
+      const avail = bbox.maxX - bbox.minX - (planePicker.maxX - planePicker.minX) - pickerGap;
+      const scale = Math.min(1, avail / (unit.maxX - unit.minX));
+      const one = { plane: null, scale, center: { x: bbox.minX - unit.minX * scale, y: center.y - (unit.minY + unit.maxY) / 2 * scale } };
+      return { slices: [one], frame: extent(outerCorners(one)), spread: 0 };
+    }
     if (!exploded(mode)) {
       const one = { plane: null, center, scale: 1 };
       return { slices: [one], frame: extent(outerCorners(one)), spread: 0 };
@@ -528,10 +558,10 @@ const buildSliceView = (config, bbox, state) => {
     titleEl = newTitle;
     subtitleEl = newSubtitle;
 
-    // Exploded, the picker moves right of the frame and is centered on its
+    // Exploded or slanted, the picker moves right of the frame and is centered on its
     // height, its top kept inside the bbox.
     let pickerDx = 0, pickerDy = 0;
-    if (exploded(mode)) {
+    if (exploded(mode) || config.slant) {
       const rowMidY = (frame.minY + frame.maxY) / 2;
       pickerDx = all.maxX + pickerGap - planePicker.minX;
       pickerDy = Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);
@@ -610,7 +640,9 @@ const buildSliceView = (config, bbox, state) => {
       edgeEl.setAttribute("fill", checkerColor(level, isDarkCell(rank, level, file) ? "dark" : "light", state.level));
     }
     for (const g of pieceGroups) g.replaceChildren();
-    for (const { slice, col, row, checkerEl, diagEl, piecesGroup } of squares) {
+    // Back to front (top of the screen first), so nearer icons paint over.
+    const ordered = [...squares].sort((a, b) => gridPoint(a.slice, a.col, a.row).y - gridPoint(b.slice, b.col, b.row).y);
+    for (const { slice, col, row, checkerEl, diagEl, piecesGroup } of ordered) {
       const cell = config.cellAt(col, row, planeOf(slice));
       const { rank, level, file } = cell;
       const variant = isDarkCell(rank, level, file) ? "dark" : "light";

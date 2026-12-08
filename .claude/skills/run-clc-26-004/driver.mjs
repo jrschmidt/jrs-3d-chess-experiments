@@ -163,8 +163,9 @@ try {
   console.log(`screenshot: ${path.join(outDir, "screenshot-diag-on.png")}`);
 
   // The view-option widget has one click target per row, in order Cube,
-  // Front, Top, Side (see buildViewOption in src/display/widgets/viewOption.ts).
-  // Front, Top and Side are slice views (one slice of the cube seen straight
+  // Front, Top, Top View Slant, Side (see buildViewOption in
+  // src/display/widgets/viewOption.ts). Front, Top, Top View Slant and Side
+  // are slice views (one slice of the cube seen straight
   // on — see SLICE_VIEWS in src/display/drawSlice/drawSlice.ts). Picking one
   // should show only that view's group, keep the selected cell but reset
   // the other displayState fields to the view's initial state
@@ -175,7 +176,7 @@ try {
   const viewRows = page.locator('#view-option rect[style*="cursor: pointer"]');
   const diagButton = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
   const sceneDisplay = () => page.evaluate(() => Object.fromEntries(
-    ["cube", "front-view", "side-view", "top-view", "not-implemented"].map((id) =>
+    ["cube", "front-view", "side-view", "top-view", "top-slant-view", "not-implemented"].map((id) =>
       [id, document.getElementById(id).getAttribute("display")])));
   const showsOnly = (display, id) =>
     Object.entries(display).every(([k, v]) => v === (k === id ? "inline" : "none"));
@@ -387,14 +388,17 @@ try {
     { row: 2, label: "Top View", prefix: "top", cells: 40, pieces: 20, field: "level", cols: 5,
       clickAt: { col: 2, row: 7, cell: { level: 2, rank: 7, file: 2 } }, carriedAt: { col: 1, row: 8 },
       expected: { view: "top-view", perspective: "all", ...CARRIED, show3dDiagonals: true } },
-    { row: 3, label: "Side View", prefix: "side", cells: 40, pieces: 20, field: "file", cols: 8,
+    { row: 3, label: "Top View Slant", prefix: "top-slant", cells: 40, pieces: 20, field: "level", cols: 5,
+      clickAt: { col: 2, row: 7, cell: { level: 2, rank: 7, file: 2 } }, carriedAt: { col: 1, row: 8 },
+      expected: { view: "top-slant", perspective: "all", ...CARRIED, show3dDiagonals: true } },
+    { row: 4, label: "Side View", prefix: "side", cells: 40, pieces: 20, field: "file", cols: 8,
       clickAt: { col: 3, row: 4, cell: { level: 4, rank: 6, file: 1 } }, carriedAt: { col: 1, row: 2 },
       expected: { view: "side-white", perspective: "white", ...CARRIED, show3dDiagonals: true } },
   ];
   // The view titles currently shown, and where the shown one sits relative
   // to the top of its view's drawing (the slice grid, or the cube).
   const shownTitles = () => page.evaluate(() => {
-    const titles = ["cube-title", "front-title", "top-title", "side-title"]
+    const titles = ["cube-title", "front-title", "top-title", "top-slant-title", "side-title"]
       .map((id) => document.getElementById(id))
       .filter((el) => el.getBoundingClientRect().width > 0);
     const t = titles[0];
@@ -450,8 +454,11 @@ try {
       console.error(`FAIL: ${label} should show ${cells} cells and ${pieces} pieces`);
       exitCode = 1;
     }
-    // The flat views' icons all match, and the cube's are no larger.
-    if (size !== flatIconSize) {
+    // The flat views' icons all match, and the cube's are no larger. Top
+    // View Slant's are shrunk with its grid (to fit beside its picker).
+    const slant = prefix === "top-slant";
+    if (slant ? !(parseFloat(size) < parseFloat(flatIconSize) && parseFloat(size) > 0.8 * parseFloat(flatIconSize))
+        : size !== flatIconSize) {
       console.error(`FAIL: ${label} icons are not the same size as the other flat views' icons`);
       exitCode = 1;
     }
@@ -620,7 +627,7 @@ try {
       const deg = ([x0, y0], [x1, y1]) => Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
       const box = (id) => document.getElementById(id).getBoundingClientRect();
       return {
-        rowLine: deg(pts[0], pts[1]), colLineDx: pts[3][0] - pts[0][0],
+        rowLine: deg(pts[0], pts[1]), colLine: deg(pts[0], pts[3]), colLineDx: pts[3][0] - pts[0][0],
         titleBottom: box(`${prefix}-subtitle`).bottom, gridTop: unionBox(`#${prefix}-slices .checkers`).top,
         gridRight: unionBox(`#${prefix}-slices .checkers`).right, pickerLeft: box(`${prefix}-plane-picker`).left,
         pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
@@ -628,14 +635,25 @@ try {
           .map((p) => p.getAttribute("points")).join(" | "),
       };
     }, prefix);
-    const wantTilt = { front: -20, side: 20, top: 0 }[prefix];
+    // Top View Slant is the cube's top face in every mode: row lines (along
+    // the files) at -20 deg, column lines (along the ranks) at -160 deg (up
+    // to the left), the same grid in Basic, Iso and Iso-X.
+    const wantTilt = { front: -20, side: 20, top: 0, "top-slant": -20 }[prefix];
+    const slantBasic = slant ? await gridShape() : null;
     await page.locator('#view-mode-picker [data-value="iso"]').click();
     const iso = await gridShape();
+    if (slant) {
+      console.log(`top-slant: column line ${iso.colLine.toFixed(2)} deg (want -160); same grid in basic and iso ${slantBasic.points === iso.points}`);
+      if (Math.abs(iso.colLine + 160) > 0.01 || slantBasic.points !== iso.points) {
+        console.error("FAIL: Top View Slant should draw the cube's top face (column lines at -160 deg), the same in Basic and Iso");
+        exitCode = 1;
+      }
+    }
     if (prefix !== "front") {
       console.log(`${prefix} iso: row line ${iso.rowLine.toFixed(2)} deg (want ${wantTilt}), column line dx ${iso.colLineDx.toFixed(2)}; subtitle bottom ${iso.titleBottom.toFixed(1)}, grid top ${iso.gridTop.toFixed(1)}; grid right ${iso.gridRight.toFixed(1)}, picker left ${iso.pickerLeft.toFixed(1)}; ${iso.pieces} pieces`);
-      if (Math.abs(iso.rowLine - wantTilt) > 0.01 || Math.abs(iso.colLineDx) > 0.01 || !(iso.titleBottom <= iso.gridTop)
+      if (Math.abs(iso.rowLine - wantTilt) > 0.01 || (!slant && Math.abs(iso.colLineDx) > 0.01) || !(iso.titleBottom <= iso.gridTop)
           || !(iso.gridRight < iso.pickerLeft) || iso.pieces !== pieces) {
-        console.error(`FAIL: ${label} in Iso should tilt its row lines ${wantTilt} deg with vertical column lines, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
+        console.error(`FAIL: ${label} in Iso should tilt its row lines ${wantTilt} deg with ${slant ? "column lines at -160 deg" : "vertical column lines"}, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
@@ -649,7 +667,7 @@ try {
         console.error(`FAIL: ${label} in Iso should draw no slab edges (found ${edgesBefore})`);
         exitCode = 1;
       }
-      // Iso-X: Top and Side draw the same as in Iso.
+      // Iso-X: Top, Top View Slant and Side draw the same as in Iso.
       await page.locator('#view-mode-picker [data-value="isoX"]').click();
       const isoX = await gridShape();
       console.log(`${prefix} iso-x: same grid as iso ${isoX.points === iso.points}; ${isoX.pieces} pieces`);
@@ -957,8 +975,8 @@ try {
     }
     await page.locator('#view-mode-picker [data-value="basic"]').click();
     const basic = await gridShape();
-    if (Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
-      console.error(`FAIL: ${label} back in Basic should draw a square grid`);
+    if (slant ? basic.points !== slantBasic.points : Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
+      console.error(`FAIL: ${label} back in Basic should draw ${slant ? "the same slanted grid" : "a square grid"}`);
       exitCode = 1;
     }
   }

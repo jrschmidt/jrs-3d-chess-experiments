@@ -81,6 +81,17 @@ const initDisplayStates: Readonly<
     cellVisibility: 'all',
   },
 
+  'top-slant': {
+    view: 'top-slant',
+    perspective: 'all',
+    level: 5,
+    rank: 4,
+    file: 3,
+    show3dDiagonals: false,
+    viewMode: 'basic',
+    cellVisibility: 'all',
+  },
+
 };
 
 // Private: read and written only through the accessors below.
