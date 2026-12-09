@@ -46,9 +46,10 @@ import {
 // slice's plane. The selected plane is also drawn flat (as in Basic, or
 // along `explode.flatSteps`) in the lower left corner (or with
 // `explode.flatCorner` "bottom-right", side, the lower right, right-aligned
-// with the row), clear of the row,
-// at `explode.flatShrink` of the largest size that fits there up to its
-// Basic size; it shows pieces and selects cells like the selected slice.
+// with the row), clear of the row, at FLAT_SCALE of its Basic size in
+// every view (so all three big slices' cells are the same size), or
+// smaller if only less fits; it shows pieces and selects cells like the
+// selected slice.
 // With `explode.depth`, each slice in the row is drawn as a slab one cell
 // thick: its face is the plane's face, and its depth runs one cell along
 // `depth` (front: back, as in the cube; top: down; side: toward file 5,
@@ -81,6 +82,9 @@ import {
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
+// The exploded views' flat slice scale (of Basic's): the same in every
+// view, so their cells match; the largest that fits in all of them.
+const FLAT_SCALE = 0.8;
 // The Iso-X animation (Front View), in ms: hold the closed block, expand
 // into the exploded row, hold it, contract back into the block; then
 // again. The selected slab's halo fades in over the last ISO_X_HALO_FADE
@@ -121,13 +125,10 @@ const SLICE_VIEWS = {
     // rank axis reversed: rank 8 at the back, rank 1 at the front.
     // Each slab's depth runs up and to the left, toward rank 8, like the
     // cube's rank axis.
-    // The flat slice is drawn at 0.8 of the size that fits; only Front
-    // animates in Iso-X.
     explode: {
       axis: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
       depth: { x: -Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
       faces: [{ edge: "top", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
-      flatShrink: 0.8,
       animate: true,
     },
   },
@@ -474,10 +475,10 @@ const buildSliceView = (config, bbox, state) => {
     let lo = 0, hi = 1;
     if (fits(hi)) lo = hi;
     else for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
-    // Drawn at `explode.flatShrink` (default 1) of that scale: left-aligned
+    // Drawn at FLAT_SCALE (or smaller, if only less fits): left-aligned
     // with the bbox's left edge (bottom-right: right-aligned with the row),
-    // vertically centered where the full size one would be.
-    const scale = lo * (config.explode.flatShrink ?? 1);
+    // vertically centered where the largest one that fits would be.
+    const scale = Math.min(lo, FLAT_SCALE);
     const w = unitW * scale, h = unitH * lo;
     const cx = atRight ? availMaxX - w / 2 : bbox.minX + w / 2;
     return { plane: selected, flat: true, center: { x: cx, y: bbox.maxY - h / 2 }, scale };

@@ -143,7 +143,8 @@ CWD. It:
    its top left. Slices don't overlap; the selected plane's slice is inside its
    halo (`#<view>-halo-slab`) and the flat slice has one
    (`#<view>-halo-flat`); the flat slice is clear of every slice; subtitle above everything, plane picker right of the row
-   and left of the separator; pieces are the cube's plus the flat slice's
+   and left of the separator; the flat slice's cells are the same size as
+   Front's (56 units); pieces are the cube's plus the flat slice's
    (screenshots `screenshot-<top|side>-iso.png`). Clicking a square in
    plane 5's slice selects only plane 5 (the halo moves there); clicking
    the view's `clickAt` square in it selects that cell in plane 5 (Top
@@ -168,7 +169,7 @@ CWD. It:
    faces), 80 in all, each slab's back edge left of its face and
    clear of the previous slice. The selected
    rank must also be drawn flat after the row (squares 200..224): a square,
-   untilted grid at 80% of the size that fits, left-aligned with the first
+   untilted grid at 80% of Basic size (56 units per cell, `FLAT_SCALE`), left-aligned with the first
    slab's back edge, below every slice it shares x
    with, holding the same pieces as the selected slice (so the view draws the
    cube's pieces plus that rank's). It clicks the

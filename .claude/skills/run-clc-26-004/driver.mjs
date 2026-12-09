@@ -508,6 +508,9 @@ try {
   // `clickAt` is a grid square (col, row; 1,1 at the bottom left) and the
   // cell clicking it must select; `carriedAt` is the square of the CARRIED
   // cell, clicked afterwards to put the selection back.
+  // Front's big (flat) slice cell size in Iso, in SVG units; Top's and
+  // Side's must match it.
+  let frontFlatCell = null;
   const SLICE_CHECKS = [
     { row: 1, label: "Front View", prefix: "front", cells: 25, pieces: 25, field: "rank", cols: 5,
       clickAt: { col: 4, row: 3, cell: { level: 3, rank: 8, file: 4 } }, carriedAt: { col: 1, row: 2 },
@@ -802,6 +805,10 @@ try {
           haloSlab: halo("slab") ? rect(halo("slab")) : null,
           haloFlat: Boolean(halo("flat")?.childElementCount),
           corner: flatPolys[cornerIndex] ? rect(flatPolys[cornerIndex]) : null,
+          flatCell: flatPolys[0] ? (() => {
+            const [[x0, y0], [x1, y1]] = flatPolys[0].getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+            return Math.hypot(x1 - x0, y1 - y0);
+          })() : 0,
           pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
           flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
           subtitleBottom: rect(document.getElementById(`${prefix}-subtitle`)).bottom,
@@ -837,8 +844,10 @@ try {
         title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
         picker: t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX,
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
+        // The big slice's cells are the same size as Front's.
+        sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
       };
-      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
+      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
         console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, as in the cube"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
         exitCode = 1;
@@ -1005,6 +1014,7 @@ try {
         }
         const f = x.flat;
         const fw = f.maxX - f.minX, fh = f.maxY - f.minY;
+        frontFlatCell = fw / 5;
         // The flat slice has a halo as wide as the slab's.
         const fh2 = x.flatHalo;
         const flatMargins = fh2 ? [f.minX - fh2.minX, fh2.maxX - f.maxX, f.minY - fh2.minY, fh2.maxY - f.maxY] : [];
