@@ -11,7 +11,7 @@ type Axis = 'level' | 'rank' | 'file';
 type Dir = 'asc' | 'desc';
 type Ordering = [[Axis, Dir], [Axis, Dir], [Axis, Dir]];
 
-export type ViewName = 'cube-view' | 'front-white' | 'front-black' | 'side-white' | 'side-black' | 'top-view' | 'top-slant';
+export type ViewName = 'cube-view' | 'front-white' | 'front-black' | 'side-white' | 'side-black' | 'top-view';
 
 export const ORDERINGS: Record<ViewName, Ordering> = {
   'cube-view': [['rank', 'desc'], ['file', 'desc'], ['level', 'asc']],
@@ -20,7 +20,6 @@ export const ORDERINGS: Record<ViewName, Ordering> = {
   'side-white': [['file', 'desc'], ['rank', 'desc'], ['level', 'asc']],
   'side-black': [['file', 'asc'], ['rank', 'asc'], ['level', 'asc']],
   'top-view': [['level', 'asc'], ['rank', 'desc'], ['file', 'asc']],
-  'top-slant': [['level', 'asc'], ['rank', 'desc'], ['file', 'asc']],
 };
 
 const AXIS_MAX: Record<Axis, number> = { level: LEVEL_MAX, rank: RANK_MAX, file: FILE_MAX };

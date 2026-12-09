@@ -172,8 +172,8 @@ try {
   console.log(`screenshot: ${path.join(outDir, "screenshot-diag-on.png")}`);
 
   // The view-option widget has one click target per row, in order Cube,
-  // Front, Top, Top View Slant, Side (see buildViewOption in
-  // src/display/widgets/viewOption.ts). Front, Top, Top View Slant and Side
+  // Front, Top, Side (see buildViewOption in
+  // src/display/widgets/viewOption.ts). Front, Top and Side
   // are slice views (one slice of the cube seen straight
   // on — see SLICE_VIEWS in src/display/drawSlice/drawSlice.ts). Picking one
   // should show only that view's group, keep the selected cell but reset
@@ -185,7 +185,7 @@ try {
   const viewRows = page.locator('#view-option rect[style*="cursor: pointer"]');
   const diagButton = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
   const sceneDisplay = () => page.evaluate(() => Object.fromEntries(
-    ["cube", "front-view", "side-view", "top-view", "top-slant-view", "not-implemented"].map((id) =>
+    ["cube", "front-view", "side-view", "top-view", "not-implemented"].map((id) =>
       [id, document.getElementById(id).getAttribute("display")])));
   const showsOnly = (display, id) =>
     Object.entries(display).every(([k, v]) => v === (k === id ? "inline" : "none"));
@@ -201,7 +201,7 @@ try {
     return `${r.width.toFixed(1)}x${r.height.toFixed(1)}`;
   }, sel);
   const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
-  // Iso-X: Front View and Top View Slant animate in a loop (data-iso-x-phase
+  // Iso-X: Front View and Top View animate in a loop (data-iso-x-phase
   // and data-iso-x-explode on #<prefix>-view): hold the solid block (800 ms;
   // explode 0, each slab's face one cell along the axis from the one
   // behind it), expand easing in and out (1200 ms), hold fully exploded
@@ -515,17 +515,14 @@ try {
     { row: 2, label: "Top View", prefix: "top", cells: 40, pieces: 20, field: "level", cols: 5,
       clickAt: { col: 2, row: 7, cell: { level: 2, rank: 7, file: 2 } }, carriedAt: { col: 1, row: 8 },
       expected: { view: "top-view", perspective: "all", ...CARRIED, show3dDiagonals: true } },
-    { row: 3, label: "Top View Slant", prefix: "top-slant", cells: 40, pieces: 20, field: "level", cols: 5,
-      clickAt: { col: 2, row: 7, cell: { level: 2, rank: 7, file: 2 } }, carriedAt: { col: 1, row: 8 },
-      expected: { view: "top-slant", perspective: "all", ...CARRIED, show3dDiagonals: true } },
-    { row: 4, label: "Side View", prefix: "side", cells: 40, pieces: 20, field: "file", cols: 8,
+    { row: 3, label: "Side View", prefix: "side", cells: 40, pieces: 20, field: "file", cols: 8,
       clickAt: { col: 3, row: 4, cell: { level: 4, rank: 6, file: 1 } }, carriedAt: { col: 1, row: 2 },
       expected: { view: "side-white", perspective: "white", ...CARRIED, show3dDiagonals: true } },
   ];
   // The view titles currently shown, and where the shown one sits relative
   // to the top of its view's drawing (the slice grid, or the cube).
   const shownTitles = () => page.evaluate(() => {
-    const titles = ["cube-title", "front-title", "top-title", "top-slant-title", "side-title"]
+    const titles = ["cube-title", "front-title", "top-title", "side-title"]
       .map((id) => document.getElementById(id))
       .filter((el) => el.getBoundingClientRect().width > 0);
     const t = titles[0];
@@ -582,9 +579,9 @@ try {
       exitCode = 1;
     }
     // The flat views' icons all match, and the cube's are no larger. Top
-    // View Slant's are shrunk with its grid (to fit beside its picker).
-    const slant = prefix === "top-slant";
-    if (slant ? !(parseFloat(size) < parseFloat(flatIconSize) && parseFloat(size) > 0.8 * parseFloat(flatIconSize))
+    // View's are shrunk with its slanted grid (to fit beside its picker).
+    const isTop = prefix === "top";
+    if (isTop ? !(parseFloat(size) < parseFloat(flatIconSize) && parseFloat(size) > 0.8 * parseFloat(flatIconSize))
         : size !== flatIconSize) {
       console.error(`FAIL: ${label} icons are not the same size as the other flat views' icons`);
       exitCode = 1;
@@ -746,9 +743,8 @@ try {
     // In Iso view mode, Side's row lines tilt TILT_DEGREES (20) down to the
     // right (clockwise), while column lines stay vertical. The title stays
     // above the grid, the plane picker right of it, the pieces all drawn,
-    // and a click still selects. Front, Top and Top View Slant explode
-    // (below). Basic puts the square grid back (Top View Slant: its slanted
-    // grid).
+    // and a click still selects. Front and Top explode (below). Basic puts
+    // the square grid back (Top: its slanted grid).
     const gridShape = () => page.evaluate((prefix) => {
       const pts = document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("points")
         .split(" ").map((p) => p.split(",").map(Number));
@@ -763,14 +759,14 @@ try {
           .map((p) => p.getAttribute("points")).join(" | "),
       };
     }, prefix);
-    // Top View Slant in Basic is the cube's top face: row lines (along the
+    // Top View in Basic is the cube's top face: row lines (along the
     // files) at -20 deg, column lines (along the ranks) at -160 deg (up to
     // the left).
-    const slantBasic = slant ? await gridShape() : null;
-    if (slant) {
-      console.log(`top-slant basic: row line ${slantBasic.rowLine.toFixed(2)} deg (want -20), column line ${slantBasic.colLine.toFixed(2)} deg (want -160)`);
-      if (Math.abs(slantBasic.rowLine + 20) > 0.01 || Math.abs(slantBasic.colLine + 160) > 0.01) {
-        console.error("FAIL: Top View Slant in Basic should draw the cube's top face (row lines at -20 deg, column lines at -160 deg)");
+    const topBasic = isTop ? await gridShape() : null;
+    if (isTop) {
+      console.log(`top basic: row line ${topBasic.rowLine.toFixed(2)} deg (want -20), column line ${topBasic.colLine.toFixed(2)} deg (want -160)`);
+      if (Math.abs(topBasic.rowLine + 20) > 0.01 || Math.abs(topBasic.colLine + 160) > 0.01) {
+        console.error("FAIL: Top View in Basic should draw the cube's top face (row lines at -20 deg, column lines at -160 deg)");
         exitCode = 1;
       }
     }
@@ -802,23 +798,21 @@ try {
         console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso`);
         exitCode = 1;
       }
-    } else if (prefix === "top" || slant) {
-      // Iso: Top and Top View Slant draw all 5 level slices (40 squares
-      // each, level 5 first, one `.slice` group each) and then the selected
-      // level flat (a 6th group). Top: flat rectangles, left to right along
-      // an axis tilted 20 degrees down to the right, no slab edges. Top View
-      // Slant: slanted slabs stacked top to bottom, left-aligned, each with
-      // 13 edge polygons (5 rank-1 faces, 8 file-1 faces). Slices don't
-      // overlap. The selected level's slice and the flat slice have halos
-      // (#<prefix>-halo-slab, #<prefix>-halo-flat). The flat slice sits at
-      // the left edge, clear of every slice: Top's is 5 wide and 8 tall
-      // (rank 8 at the top), Top View Slant's 8 wide and 5 tall, rank 8 at
-      // the left and file 1 at the bottom. The subtitle is above everything,
-      // the plane picker right of the row and left of the separator. Pieces:
-      // the cube's, plus the selected level's again in the flat slice.
-      // Clicking a square in another level's slice selects only that level;
-      // in the selected slice or the flat slice it selects the cell. Iso-X
-      // draws the same, without animating.
+    } else if (isTop) {
+      // Iso: Top draws all 5 level slices (40 squares each, one `.slice`
+      // group each, ordered by `data-plane`, level 5 first) and then the
+      // selected level flat (a 6th group, `data-flat`): slanted slabs
+      // stacked top to bottom, left-aligned, each with 13 edge polygons (5
+      // rank-1 faces, 8 file-1 faces). Slices don't overlap. The selected
+      // level's slice and the flat slice have halos (#top-halo-slab,
+      // #top-halo-flat). The flat slice sits at the left edge, clear of
+      // every slice, upright: 5 wide and 8 tall, rank 8, file 1 at its top
+      // left. The subtitle is above everything, the plane picker right of
+      // the row and left of the separator. Pieces: the cube's, plus the
+      // selected level's again in the flat slice. Clicking a square in
+      // another level's slice selects only that level; in the selected
+      // slice or the flat slice it selects the cell. Iso-X animates (see
+      // checkIsoXAnimation).
       const totalPieces = await page.evaluate(() => document.querySelectorAll("#cube > g[transform]").length);
       const sepX = (await separatorInfo()).x;
       const topInfo = () => page.evaluate((prefix) => {
@@ -838,39 +832,34 @@ try {
           flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
           subtitleBottom: rect(document.getElementById(`${prefix}-subtitle`)).bottom,
           picker: rect(document.getElementById(`${prefix}-plane-picker`)),
-          phase: document.getElementById(`${prefix}-view`).getAttribute("data-iso-x-phase"),
-          points: [...document.querySelectorAll(`#${prefix}-slices .checkers polygon`)].map((p) => p.getAttribute("points")).join(" | "),
         };
       }, prefix);
       const t = await topInfo();
       const row = t.boxes.slice(0, 5), flat = t.boxes[5];
       const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
-      const separate = row.slice(1).every((b, i) => slant
-        ? b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1
-        : b.left > row[i].right && mid(b).y > mid(row[i]).y);
-      const axisDeg = Math.atan2(mid(row[4]).y - mid(row[0]).y, mid(row[4]).x - mid(row[0]).x) * 180 / Math.PI;
+      const separate = row.slice(1).every((b, i) => b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1);
       const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
       const selected = row[5 - expected.level];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
       const flatShape = flat.bottom - flat.top > flat.right - flat.left;
-      // The (rank 8, file 1) square: the flat slice's top left corner (Top and Top View Slant alike).
+      // The (rank 8, file 1) square: the flat slice's top left corner.
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
         && t.corner.top - flat.top < 2;
       const checks = {
         squares: t.groups === 6 && t.squares.every((n) => n === 40),
-        edges: t.edges.slice(0, 5).every((n) => n === (slant ? 13 : 0)) && t.edges[5] === 0,
-        separate, axis: slant || Math.abs(axisDeg - 20) < 1,
+        edges: t.edges.slice(0, 5).every((n) => n === 13) && t.edges[5] === 0,
+        separate,
         halo: Boolean(haloOnSelected) && t.haloFlat,
         flat: row.every((b) => !overlaps(b, flat)) && flat.left <= Math.min(...row.map((b) => b.left)) + 1 && flatShape && cornerOk,
         title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
         picker: t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX,
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
       };
-      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; axis ${slant ? "vertical" : axisDeg.toFixed(2) + " deg"}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
+      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in Iso should draw its 5 levels exploded (${slant ? "stacked slabs" : "a row along 20 deg"}), the selected one haloed, the selected level flat at the left, title above and picker right`);
+        console.error(`FAIL: ${label} in Iso should draw its 5 levels exploded (stacked slabs), the selected one haloed, the selected level flat at the left, title above and picker right`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
@@ -897,21 +886,8 @@ try {
         console.error(`FAIL: ${label} in Iso should move the halo to level 5's slice when it is picked`);
         exitCode = 1;
       }
-      // Iso-X: Top View Slant animates like Front View; Top draws the
-      // same as in Iso, still.
-      if (slant) {
-        await checkIsoXAnimation(prefix, { label, slabs: 5, squares: 240, edges: 65 });
-      } else {
-        const isoBefore = await topInfo();
-        await page.locator('#view-mode-picker [data-value="isoX"]').click();
-        await page.waitForTimeout(300);
-        const isoX = await topInfo();
-        console.log(`${prefix} iso-x: same as iso ${isoX.points === isoBefore.points}; phase ${isoX.phase}`);
-        if (isoX.points !== isoBefore.points || isoX.phase !== "static") {
-          console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso, without animating`);
-          exitCode = 1;
-        }
-      }
+      // Iso-X: Top View animates like Front View.
+      await checkIsoXAnimation(prefix, { label, slabs: 5, squares: 240, edges: 65 });
     } else {
       // Iso: Front draws all 8 rank
       // slices (25 squares each, rank 8 first), left to right along an axis
@@ -1098,8 +1074,8 @@ try {
     }
     await page.locator('#view-mode-picker [data-value="basic"]').click();
     const basic = await gridShape();
-    if (slant ? basic.points !== slantBasic.points : Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
-      console.error(`FAIL: ${label} back in Basic should draw ${slant ? "the same slanted grid" : "a square grid"}`);
+    if (isTop ? basic.points !== topBasic.points : Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
+      console.error(`FAIL: ${label} back in Basic should draw ${isTop ? "the same slanted grid" : "a square grid"}`);
       exitCode = 1;
     }
   }

@@ -87,14 +87,14 @@ CWD. It:
    separator line (`#widget-separator`, panel-outline stroke
    `rgba(255,255,255,0.25)`, width 1) runs the page's height between the
    cube and the widget column.
-6. For each slice view (Front, Top, Top View Slant, Side, in that order):
+6. For each slice view (Front, Top, Side, in that order):
    clicks the view in the view-option widget, carrying in the cell picked in
    step 5 (the black Triton at 2,8,1, with diagonals on). Confirms only its
-   group (`#front-view`, `#top-view`, `#top-slant-view`, `#side-view`) is
+   group (`#front-view`, `#top-view`, `#side-view`) is
    shown and no widget moved. Checks its cell and piece counts for the
-   carried plane (Front rank 8: 25/25, Top and Top View Slant level 2:
+   carried plane (Front rank 8: 25/25, Top level 2:
    40/20, Side file 1: 40/20), and that its icons match the other flat
-   views' size (Top View Slant's are shrunk with its grid: smaller, but
+   views' size (Top's are shrunk with its slanted grid: smaller, but
    more than 80% of it), and that its grid and plane picker are left
    of the separator line. In Front it also checks that the cube's
    icons are no larger than that, and that the cell display
@@ -111,7 +111,7 @@ CWD. It:
    the view's `.diag-squares` group is already shown, one square per cell
    in the cube overlay's colors (screenshots `screenshot-<view>-diag-on.png`),
    then toggles the diagonals off (hidden) and back on (shown). Then clicks one square
-   in the view (Front 4,3 → cell 3,8,4; Top and Top View Slant 2,7 → 2,7,2; Side 3,4 →
+   in the view (Front 4,3 → cell 3,8,4; Top 2,7 → 2,7,2; Side 3,4 →
    4,6,1), confirming the cell indicator cube and cell display show that cell,
    the plane and view are unchanged (screenshots
    `screenshot-<view>-clicked.png`), and clicks the 2,8,1 square (under a
@@ -130,7 +130,7 @@ CWD. It:
    Each slice is drawn in its own group under `#<view>-slices`, with
    classes `checkers`, `edges`, `diag-squares`, `frame` and `pieces`
    (selectors like `#<view>-slices .checkers polygon`; the driver's
-   `unionBox(sel)` merges their client rects). Top View Slant in Basic must
+   `unionBox(sel)` merges their client rects). Top View in Basic must
    be the cube's top face (row lines -20 degrees, column lines -160, up to
    the left). For Side it checks the grid (`.checkers polygon` points): row
    lines tilt +20 degrees (clockwise) and column lines stay vertical; the
@@ -138,28 +138,26 @@ CWD. It:
    piece drawn and no slab edges (screenshots `screenshot-side-iso.png`).
    Clicks a square and the carried cell's square again to confirm clicks
    still select in Iso, then picks Iso-X: Side must draw the same grid as
-   in Iso. Top and Top View Slant in Iso must draw their 5 levels exploded:
-   6 `.slice` groups of 40 squares (levels 5..1, then the selected level
-   flat). Top: a row along a 20 degree axis, no edge polygons; Top View
-   Slant: a left-aligned vertical stack, 13 edge polygons per slab. Slices
+   in Iso. Top in Iso must draw its 5 levels exploded: 6 `.slice` groups of
+   40 squares (levels 5..1, then the selected level flat), the slabs a
+   left-aligned vertical stack, 13 edge polygons per slab. Slices
    don't overlap; the selected level's slice is inside its halo
    (`#<view>-halo-slab`) and the flat slice has one (`#<view>-halo-flat`);
-   the flat slice is at the left edge, clear of every slice, both taller
-   than wide with rank 8, file 1 at its top left (Top View Slant's upright,
-   as in Top View); subtitle above everything, plane
+   the flat slice is at the left edge, clear of every slice, upright,
+   taller than wide with rank 8, file 1 at its top left; subtitle above
+   everything, plane
    picker right of the row and left of the separator; pieces are the
    cube's plus the flat slice's (screenshots `screenshot-<view>-iso.png`).
    Clicking a square in level 5's slice selects only level 5 (the halo
    moves there); clicking 2,7 in it selects 5,7,2; picking the level back
    and clicking the flat slice's 2,8,1 square restores the cell. In Iso-X,
-   Top must draw the same, with `data-iso-x-phase` `static`; Top View Slant
-   must animate like Front View (the same checks as Front's Iso-X animation
-   below, on `#top-slant-view`: 5 slabs pressed into one block with each
-   level's face one cell below the next, 240 squares, 65 edge polygons;
-   screenshots `screenshot-top-slant-isox-block/expanding/expanded.png`).
+   Top must animate like Front View (the same checks as Front's Iso-X
+   animation below, on `#top-view`: 5 slabs pressed into one block with
+   each level's face one cell below the next, 240 squares, 65 edge
+   polygons; screenshots `screenshot-top-isox-block/expanding/expanded.png`).
    Slice groups carry `data-plane` (slabs) or `data-flat`, and the driver
-   orders them by plane (5..1, then flat), since Top View Slant draws its
-   lower slabs first. Front in Iso must draw
+   orders them by plane (5..1, then flat), since Top draws its lower slabs
+   first. Front in Iso must draw
    all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each an Iso
    slice, all the same size, the selected rank's slab surrounded by a halo half a
@@ -285,9 +283,9 @@ No test suite exists in this repo.
     per numeral, in drawn order (level 5..1, rank 8..1, file 1..5). The
     selected numeral's `<text>` has `opacity="1"`, the others `0.6`.
   - `#diag-toggle`: a single match.
-  - `#view-option`: one per row, in order Cube, Front, Top, Top View Slant, Side.
+  - `#view-option`: one per row, in order Cube, Front, Top, Side.
 - **The view groups are toggled via `display`.** The SVG's view groups
-  (`#cube`, `#front-view`, `#top-view`, `#top-slant-view`, `#side-view`, `#not-implemented`)
+  (`#cube`, `#front-view`, `#top-view`, `#side-view`, `#not-implemented`)
   are shown and hidden through their `display` attribute; there's no
   on-page view label or displayState readout.
 - **Spawn the vite binary directly, not `npx vite`/`npm run dev`.** The

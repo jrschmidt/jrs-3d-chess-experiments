@@ -27,14 +27,15 @@ import {
 // In the Iso view modes (Iso and Iso-X), a view with an `isoColStep` draws
 // its columns along that screen direction instead of straight right: the
 // rows' lines tilt TILT_DEGREES, as on the matching face of the cube, while
-// the columns' lines stay vertical. Views without one (top) draw the same in
-// every mode.
+// the columns' lines stay vertical. Views without one draw the same in
+// every mode (top's grid is always slanted; see `slant` below).
 //
-// In Iso and Iso-X, a view with `explode` (front, top, top-slant) draws
+// In Iso and Iso-X, a view with `explode` (front, top) draws
 // every plane at once, each as its Iso slice, spread along `explode.axis`
-// from plane planeMax to plane 1 (front and top: left to right, down 20
-// degrees; top-slant: top to bottom), not touching, all the same size,
-// shrunk so the whole set fits from Top View's grid top to the bottom,
+// from plane planeMax to plane 1 (front: left to right, down 20
+// degrees; top: top to bottom), not touching, all the same size,
+// shrunk so the whole set fits from the top of an upright 8-rank grid
+// centered on the bbox to the bottom,
 // left of the plane picker (and right-aligned against it). The selected plane's slab is
 // marked by a halo HALO_CELLS cells wide around its outline, fading from
 // white at its edge to the background, drawn behind everything (so the
@@ -47,17 +48,17 @@ import {
 // Basic size; it shows pieces and selects cells like the selected slice.
 // With `explode.depth`, each slice in the row is drawn as a slab one cell
 // thick: its face is the plane's face, and its depth runs one cell along
-// `depth` (front: back, as in the cube; top-slant: down), showing the
+// `depth` (front: back, as in the cube; top: down), showing the
 // `explode.faces` grid edges' side faces, one shaded parallelogram per
 // edge cell in that cell's checker color. The slabs don't touch.
 // Iso shows that fully exploded row. With `explode.animate` (front,
-// top-slant), Iso-X animates it in a loop (see
+// top), Iso-X animates it in a loop (see
 // explodeAt): the slabs hold pushed together as one solid block, slide
 // apart (easing in and out) to the fully exploded row, hold there, then
 // slide back together, faster. The slabs stay centered on the fully
 // exploded row, and the title, plane picker and flat slice stay put.
 // Pushed together, neighboring slabs are one cell apart along the depth
-// (top-slant: each level's top face right under the level above's
+// (top: each level's top face right under the level above's
 // bottom). The
 // row is laid out fully exploded once; each frame only moves each slab's
 // group (and the selected slab's halo) by a translate. The selected
@@ -68,7 +69,7 @@ import {
 // `data-iso-x-phase` and `data-iso-x-explode`.
 // Otherwise Iso-X draws like Iso.
 //
-// A view with `slant` (Top View Slant) draws its grid as the cube's top
+// A view with `slant` (Top View) draws its grid as the cube's top
 // face: columns (files) along `slant.col`, up and to the right, rows
 // (ranks) along `slant.row`, up and to the left, in every view mode. It is
 // shrunk so it fits the bbox's width with the plane picker right of it,
@@ -137,25 +138,12 @@ const SLICE_VIEWS = {
     // rank axis reversed.
     isoColStep: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
   },
-  // The focus level, seen from above: rank 1 (white) at the bottom, file 1
-  // at the left.
+  // The focus level, seen from above as the cube's top face (see `slant`
+  // above): rank 1, file 1 at the bottom corner, files up to the right,
+  // ranks up to the left.
   "top-view": {
     id: "top-view", prefix: "top", cols: FILE_MAX, rows: RANK_MAX, rowsAreLevels: false,
     title: "Top View", planeName: "Level", planeField: "level", planeLabel: "LEVEL", planeMax: LEVEL_MAX,
-    plane: (state) => state.level ?? LEVEL_MAX,
-    cellAt: (col, row, level) => ({ rank: row, level, file: col }),
-    // Levels 5..1 left to right along Front's axis, flat (seen from straight
-    // above, no sides show).
-    explode: {
-      axis: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
-      depth: null,
-    },
-  },
-  // Top View as the cube's top face (see `slant` above): rank 1, file 1 at
-  // the bottom corner, files up to the right, ranks up to the left.
-  "top-slant": {
-    id: "top-slant-view", prefix: "top-slant", cols: FILE_MAX, rows: RANK_MAX, rowsAreLevels: false,
-    title: "Top View Slant", planeName: "Level", planeField: "level", planeLabel: "LEVEL", planeMax: LEVEL_MAX,
     plane: (state) => state.level ?? LEVEL_MAX,
     cellAt: (col, row, level) => ({ rank: row, level, file: col }),
     slant: {
@@ -164,8 +152,8 @@ const SLICE_VIEWS = {
     },
     // Levels 5..1 stacked top to bottom, each a slab one level thick
     // (depth down), showing its rank-1 (lower right) and file-1 (lower
-    // left) side faces, like the cube. The flat slice is upright, as in
-    // Top View: files to the right, ranks up (rank 8, file 1 at its top left).
+    // left) side faces, like the cube. The flat slice is upright: files
+    // to the right, ranks up (rank 8, file 1 at its top left).
     explode: {
       axis: { x: 0, y: 1 },
       depth: { x: 0, y: 1 },
@@ -389,7 +377,7 @@ const buildSliceView = (config, bbox, state) => {
   // planeMax..1 along the axis, neighbors' bounding boxes (slab depth
   // included) EXPLODE_GAP apart in x or y, as large as fits in the box from
   // the bbox's left edge to a gap left of the plane picker (moved to the
-  // bbox's right edge) and from Top View's grid top (so the titles line up)
+  // bbox's right edge) and from `rowTop` (so the titles line up)
   // to the bbox's bottom, right-aligned in it; then the selected plane flat
   // in the bbox's lower left corner (see flatSlice). `spread` is how much
   // farther apart neighboring slabs' centers are, along the axis, fully
@@ -415,7 +403,9 @@ const buildSliceView = (config, bbox, state) => {
     const n = planes.length;
     const availMinX = bbox.minX;
     const availMaxX = bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
-    const rowTop = center.y - SLICE_VIEWS["top-view"].rows * PITCH / 2;
+    // The row's top: the top of an upright grid of RANK_MAX rows centered
+    // on the bbox, the same for every exploded view, so their titles line up.
+    const rowTop = center.y - RANK_MAX * PITCH / 2;
     // One slab's extent at scale 1 (depth included), and at scale s the
     // distance along the axis between neighboring slab centers.
     const unit = extent(slabCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1, slab: true }));
@@ -602,7 +592,7 @@ const buildSliceView = (config, bbox, state) => {
     }
 
     // The slabs were drawn planeMax..1. When each next one lies behind
-    // along the depth (top-slant: below), draw them in reverse, so a block
+    // along the depth (top: below), draw them in reverse, so a block
     // of them shows only the top slab's face; the flat slice stays last.
     const { axis, depth } = config.explode ?? {};
     if (depth && axis.x * depth.x + axis.y * depth.y > 0) {

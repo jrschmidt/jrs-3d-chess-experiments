@@ -3,7 +3,7 @@ import { PITCH } from '../render/constants.ts';
 import { svgEl } from '../render/svg.ts';
 import { TEXT_STYLE, makePanelRect, makeHitRect, emitDisplayChange } from './widgetChrome.ts';
 
-// Selector for the camera view: five options stacked vertically, anchored
+// Selector for the camera view: four options stacked vertically, anchored
 // so its right edge sits at anchorRightX and its vertical midpoint at
 // anchorCenterY (the caller passes a point just left of the diag toggle,
 // halfway down the page, so the widget sits beside it).
@@ -16,7 +16,6 @@ const OPTIONS = [
   { id: "cube-view", label: "Cube View" },
   { id: "front-white", label: "Front View" },
   { id: "top-view", label: "Top View" },
-  { id: "top-slant", label: "Top View Slant" },
   { id: "side-white", label: "Side View" },
 ];
 
