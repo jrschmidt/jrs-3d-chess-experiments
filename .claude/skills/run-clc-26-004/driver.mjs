@@ -735,11 +735,11 @@ try {
       const selected = row[5 - expected.level];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
-      const flatShape = slant ? flat.right - flat.left > flat.bottom - flat.top : flat.bottom - flat.top > flat.right - flat.left;
-      // The (rank 8, file 1) square: Top's top left corner, Top View Slant's bottom left.
+      const flatShape = flat.bottom - flat.top > flat.right - flat.left;
+      // The (rank 8, file 1) square: the flat slice's top left corner (Top and Top View Slant alike).
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
-        && (slant ? flat.bottom - t.corner.bottom < 2 : t.corner.top - flat.top < 2);
+        && t.corner.top - flat.top < 2;
       const checks = {
         squares: t.groups === 6 && t.squares.every((n) => n === 40),
         edges: t.edges.slice(0, 5).every((n) => n === (slant ? 13 : 0)) && t.edges[5] === 0,

@@ -160,13 +160,13 @@ const SLICE_VIEWS = {
     },
     // Levels 5..1 stacked top to bottom, each a slab one level thick
     // (depth down), showing its rank-1 (lower right) and file-1 (lower
-    // left) side faces, like the cube. The flat slice lies sideways: files
-    // up (file 1 at the bottom), ranks to the left (rank 8 at the left).
+    // left) side faces, like the cube. The flat slice is upright, as in
+    // Top View: files to the right, ranks up (rank 8, file 1 at its top left).
     explode: {
       axis: { x: 0, y: 1 },
       depth: { x: 0, y: 1 },
       faces: [{ edge: "bottom", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
-      flatSteps: { col: { x: 0, y: -1 }, row: { x: -1, y: 0 } },
+      flatSteps: { col: { x: 1, y: 0 }, row: { x: 0, y: -1 } },
     },
   },
 };

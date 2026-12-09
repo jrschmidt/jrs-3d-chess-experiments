@@ -144,9 +144,9 @@ CWD. It:
    Slant: a left-aligned vertical stack, 13 edge polygons per slab. Slices
    don't overlap; the selected level's slice is inside its halo
    (`#<view>-halo-slab`) and the flat slice has one (`#<view>-halo-flat`);
-   the flat slice is at the left edge, clear of every slice, Top's taller
-   than wide with rank 8, file 1 at its top left, Top View Slant's wider
-   than tall with it at its bottom left; subtitle above everything, plane
+   the flat slice is at the left edge, clear of every slice, both taller
+   than wide with rank 8, file 1 at its top left (Top View Slant's upright,
+   as in Top View); subtitle above everything, plane
    picker right of the row and left of the separator; pieces are the
    cube's plus the flat slice's (screenshots `screenshot-<view>-iso.png`).
    Clicking a square in level 5's slice selects only level 5 (the halo
