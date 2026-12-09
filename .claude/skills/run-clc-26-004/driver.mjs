@@ -740,11 +740,8 @@ try {
     await page.locator(`${pickerSel} [data-value="${start}"]`).click();
     await checkState(`${prefix} after plane picker back to ${start}`, expected);
 
-    // In Iso view mode, Side's row lines tilt TILT_DEGREES (20) down to the
-    // right (clockwise), while column lines stay vertical. The title stays
-    // above the grid, the plane picker right of it, the pieces all drawn,
-    // and a click still selects. Front and Top explode (below). Basic puts
-    // the square grid back (Top: its slanted grid).
+    // In Iso view mode, Front, Top and Side explode (below). Basic puts the
+    // square grid back (Top: its slanted grid).
     const gridShape = () => page.evaluate((prefix) => {
       const pts = document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("points")
         .split(" ").map((p) => p.split(",").map(Number));
@@ -771,51 +768,28 @@ try {
       }
     }
     await page.locator('#view-mode-picker [data-value="iso"]').click();
-    const iso = await gridShape();
-    if (prefix === "side") {
-      console.log(`${prefix} iso: row line ${iso.rowLine.toFixed(2)} deg (want 20), column line dx ${iso.colLineDx.toFixed(2)}; subtitle bottom ${iso.titleBottom.toFixed(1)}, grid top ${iso.gridTop.toFixed(1)}; grid right ${iso.gridRight.toFixed(1)}, picker left ${iso.pickerLeft.toFixed(1)}; ${iso.pieces} pieces`);
-      if (Math.abs(iso.rowLine - 20) > 0.01 || Math.abs(iso.colLineDx) > 0.01 || !(iso.titleBottom <= iso.gridTop)
-          || !(iso.gridRight < iso.pickerLeft) || iso.pieces !== pieces) {
-        console.error(`FAIL: ${label} in Iso should tilt its row lines 20 deg with vertical column lines, title above and plane picker right of the grid, all ${pieces} pieces drawn`);
-        exitCode = 1;
-      }
-      await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
-      console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-iso.png`)}`);
-      await clickSquare(prefix, cols, clickAt.col, clickAt.row);
-      await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row}`, { ...expected, ...clickAt.cell });
-      await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
-      await checkState(`${prefix} iso after clicking the carried cell`, expected);
-      const edgesBefore = await page.evaluate((prefix) => document.querySelectorAll(`#${prefix}-slices .edges polygon`).length, prefix);
-      if (edgesBefore !== 0) {
-        console.error(`FAIL: ${label} in Iso should draw no slab edges (found ${edgesBefore})`);
-        exitCode = 1;
-      }
-      // Iso-X: Side draws the same as in Iso.
-      await page.locator('#view-mode-picker [data-value="isoX"]').click();
-      const isoX = await gridShape();
-      console.log(`${prefix} iso-x: same grid as iso ${isoX.points === iso.points}; ${isoX.pieces} pieces`);
-      if (isoX.points !== iso.points || isoX.pieces !== iso.pieces) {
-        console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso`);
-        exitCode = 1;
-      }
-    } else if (isTop) {
-      // Iso: Top draws all 5 level slices (40 squares each, one `.slice`
-      // group each, ordered by `data-plane`, level 5 first) and then the
-      // selected level flat (a 6th group, `data-flat`): slanted slabs
-      // stacked top to bottom, left-aligned, each with 13 edge polygons (5
-      // rank-1 faces, 8 file-1 faces). Slices don't overlap. The selected
-      // level's slice and the flat slice have halos (#top-halo-slab,
-      // #top-halo-flat). The flat slice sits at the left edge, clear of
-      // every slice, upright: 5 wide and 8 tall, rank 8, file 1 at its top
-      // left. The subtitle is above everything, the plane picker right of
-      // the row and left of the separator. Pieces: the cube's, plus the
-      // selected level's again in the flat slice. Clicking a square in
-      // another level's slice selects only that level; in the selected
-      // slice or the flat slice it selects the cell. Iso-X animates (see
+    if (isTop || prefix === "side") {
+      // Iso: Top and Side draw all 5 planes (levels or files; 40 squares
+      // each, one `.slice` group each, ordered by `data-plane`, plane 5
+      // first) and then the selected plane flat (a 6th group, `data-flat`),
+      // each slab with 13 edge polygons. Top: slanted slabs stacked top to
+      // bottom, left-aligned (5 rank-1 faces, 8 file-1 faces); the flat
+      // slice in the lower left, upright, 5 wide and 8 tall. Side: as in
+      // the cube, files 5..1 from the upper right down to the lower left,
+      // each next slab lower and to the left (8 top faces, 5 rank-1 faces);
+      // the flat slice below the row on the right, right-aligned with it, 8
+      // wide and 5 tall. Either way the flat slice's top left square is
+      // rank 8 (Top: file 1; Side: level 5), and it's clear of every slab. Slices don't overlap. The selected plane's slice and the
+      // flat slice have halos (#<prefix>-halo-slab, #<prefix>-halo-flat).
+      // The subtitle is above everything, the plane picker right of the row
+      // and left of the separator. Pieces: the cube's, plus the selected
+      // plane's again in the flat slice. Clicking a square in another
+      // plane's slice selects only that plane; in the selected slice or the
+      // flat slice it selects the cell. Iso-X animates (see
       // checkIsoXAnimation).
       const totalPieces = await page.evaluate(() => document.querySelectorAll("#cube > g[transform]").length);
       const sepX = (await separatorInfo()).x;
-      const topInfo = () => page.evaluate((prefix) => {
+      const topInfo = () => page.evaluate(({ prefix, cornerIndex }) => {
         const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
         const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
         const halo = (name) => document.getElementById(`${prefix}-halo-${name}`);
@@ -827,23 +801,30 @@ try {
           boxes: groups.map((g) => rect(g)),
           haloSlab: halo("slab") ? rect(halo("slab")) : null,
           haloFlat: Boolean(halo("flat")?.childElementCount),
-          corner: flatPolys[35] ? rect(flatPolys[35]) : null,
+          corner: flatPolys[cornerIndex] ? rect(flatPolys[cornerIndex]) : null,
           pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
           flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
           subtitleBottom: rect(document.getElementById(`${prefix}-subtitle`)).bottom,
           picker: rect(document.getElementById(`${prefix}-plane-picker`)),
         };
-      }, prefix);
+      }, { prefix, cornerIndex: (40 / cols - 1) * cols });
       const t = await topInfo();
       const row = t.boxes.slice(0, 5), flat = t.boxes[5];
       const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
-      const separate = row.slice(1).every((b, i) => b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1);
       const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      const selected = row[5 - expected.level];
+      const separate = row.slice(1).every((b, i) => isTop
+        ? b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1
+        : !overlaps(b, row[i]) && mid(b).x < mid(row[i]).x && mid(b).y > mid(row[i]).y);
+      const selected = row[5 - expected[field]];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
-      const flatShape = flat.bottom - flat.top > flat.right - flat.left;
-      // The (rank 8, file 1) square: the flat slice's top left corner.
+      // Top's flat slice is at the left edge, upright; Side's right-aligned
+      // with the row, wider than tall.
+      const rowLeft = Math.min(...row.map((b) => b.left)), rowRight = Math.max(...row.map((b) => b.right));
+      const flatPlace = isTop
+        ? flat.left <= rowLeft + 1 && flat.bottom - flat.top > flat.right - flat.left
+        : Math.abs(flat.right - rowRight) < 1 && flat.right - flat.left > flat.bottom - flat.top;
+      // The flat slice's top left square (rank 8; Top: file 1, Side: level 5).
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
         && t.corner.top - flat.top < 2;
@@ -852,19 +833,19 @@ try {
         edges: t.edges.slice(0, 5).every((n) => n === 13) && t.edges[5] === 0,
         separate,
         halo: Boolean(haloOnSelected) && t.haloFlat,
-        flat: row.every((b) => !overlaps(b, flat)) && flat.left <= Math.min(...row.map((b) => b.left)) + 1 && flatShape && cornerOk,
+        flat: row.every((b) => !overlaps(b, flat)) && flatPlace && cornerOk,
         title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
         picker: t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX,
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
       };
       console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in Iso should draw its 5 levels exploded (stacked slabs), the selected one haloed, the selected level flat at the left, title above and picker right`);
+        console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, as in the cube"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
       console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-iso.png`)}`);
-      // Clicks: the slice groups are level 5..1, then the flat slice (6th).
+      // Clicks: the slice groups are plane 5..1, then the flat slice (6th).
       const clickIn = async (groupIndex, col, row) => {
         const c = await page.evaluate(({ prefix, groupIndex, i }) => {
           const r = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane))[groupIndex]
@@ -874,19 +855,20 @@ try {
         await page.mouse.click(c.x, c.y);
       };
       await clickIn(0, 2, 3);
-      await checkState(`${prefix} iso after clicking a square in level 5's slice`, { ...expected, level: 5 });
+      await checkState(`${prefix} iso after clicking a square in ${field} 5's slice`, { ...expected, [field]: 5 });
       const moved = await topInfo();
-      const haloMoved = moved.haloSlab && moved.haloSlab.top < moved.boxes[0].top && moved.haloSlab.bottom > moved.boxes[0].bottom;
+      const b0 = moved.boxes[0], hm = moved.haloSlab;
+      const haloMoved = hm && hm.left < b0.left && hm.right > b0.right && hm.top < b0.top && hm.bottom > b0.bottom;
       await clickIn(0, clickAt.col, clickAt.row);
-      await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, level: 5 });
-      await page.locator(`#${prefix}-plane-picker [data-value="${expected.level}"]`).click();
+      await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, [field]: 5 });
+      await page.locator(`#${prefix}-plane-picker [data-value="${expected[field]}"]`).click();
       await clickIn(5, carriedAt.col, carriedAt.row);
       await checkState(`${prefix} iso after clicking the carried cell in the flat slice`, expected);
       if (!haloMoved) {
-        console.error(`FAIL: ${label} in Iso should move the halo to level 5's slice when it is picked`);
+        console.error(`FAIL: ${label} in Iso should move the halo to ${field} 5's slice when it is picked`);
         exitCode = 1;
       }
-      // Iso-X: Top View animates like Front View.
+      // Iso-X: Top and Side animate like Front View.
       await checkIsoXAnimation(prefix, { label, slabs: 5, squares: 240, edges: 65 });
     } else {
       // Iso: Front draws all 8 rank

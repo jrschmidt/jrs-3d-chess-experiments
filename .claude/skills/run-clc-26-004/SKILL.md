@@ -132,31 +132,29 @@ CWD. It:
    (selectors like `#<view>-slices .checkers polygon`; the driver's
    `unionBox(sel)` merges their client rects). Top View in Basic must
    be the cube's top face (row lines -20 degrees, column lines -160, up to
-   the left). For Side it checks the grid (`.checkers polygon` points): row
-   lines tilt +20 degrees (clockwise) and column lines stay vertical; the
-   subtitle is still above the grid, the plane picker right of it, every
-   piece drawn and no slab edges (screenshots `screenshot-side-iso.png`).
-   Clicks a square and the carried cell's square again to confirm clicks
-   still select in Iso, then picks Iso-X: Side must draw the same grid as
-   in Iso. Top in Iso must draw its 5 levels exploded: 6 `.slice` groups of
-   40 squares (levels 5..1, then the selected level flat), the slabs a
-   left-aligned vertical stack, 13 edge polygons per slab. Slices
-   don't overlap; the selected level's slice is inside its halo
-   (`#<view>-halo-slab`) and the flat slice has one (`#<view>-halo-flat`);
-   the flat slice is at the left edge, clear of every slice, upright,
-   taller than wide with rank 8, file 1 at its top left; subtitle above
-   everything, plane
-   picker right of the row and left of the separator; pieces are the
-   cube's plus the flat slice's (screenshots `screenshot-<view>-iso.png`).
-   Clicking a square in level 5's slice selects only level 5 (the halo
-   moves there); clicking 2,7 in it selects 5,7,2; picking the level back
-   and clicking the flat slice's 2,8,1 square restores the cell. In Iso-X,
-   Top must animate like Front View (the same checks as Front's Iso-X
-   animation below, on `#top-view`: 5 slabs pressed into one block with
-   each level's face one cell below the next, 240 squares, 65 edge
-   polygons; screenshots `screenshot-top-isox-block/expanding/expanded.png`).
-   Slice groups carry `data-plane` (slabs) or `data-flat`, and the driver
-   orders them by plane (5..1, then flat), since Top draws its lower slabs
+   the left). Top and Side in Iso must draw their 5 planes (levels / files)
+   exploded: 6 `.slice` groups of 40 squares (planes 5..1, then the
+   selected plane flat), 13 edge polygons per slab. Top: a left-aligned
+   vertical stack, the flat slice in the lower left, upright, taller than
+   wide with rank 8, file 1 at its top left. Side: as in the cube, files
+   5..1 from the upper right down to the lower left (each next slab lower
+   and to the left, not overlapping), the flat slice below the row on the
+   right (right-aligned with it), wider than tall with rank 8, level 5 at
+   its top left. Slices don't overlap; the selected plane's slice is inside its
+   halo (`#<view>-halo-slab`) and the flat slice has one
+   (`#<view>-halo-flat`); the flat slice is clear of every slice; subtitle above everything, plane picker right of the row
+   and left of the separator; pieces are the cube's plus the flat slice's
+   (screenshots `screenshot-<top|side>-iso.png`). Clicking a square in
+   plane 5's slice selects only plane 5 (the halo moves there); clicking
+   the view's `clickAt` square in it selects that cell in plane 5 (Top
+   5,7,2; Side 4,6,5); picking the plane back and clicking the flat slice's
+   2,8,1 square restores the cell. In Iso-X, Top and Side must animate like
+   Front View (the same checks as Front's Iso-X animation below, on
+   `#top-view` / `#side-view`: 5 slabs pressed into one block, each plane's
+   face one cell from the next, 240 squares, 65 edge polygons; screenshots
+   `screenshot-<top|side>-isox-block/expanding/expanded.png`). Slice groups
+   carry `data-plane` (slabs) or `data-flat`, and the driver orders them by
+   plane (5..1, then flat), since Top draws its lower slabs
    first. Front in Iso must draw
    all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each an Iso

@@ -25,15 +25,16 @@ import {
 // picker changes.
 //
 // In the Iso view modes (Iso and Iso-X), a view with an `isoColStep` draws
-// its columns along that screen direction instead of straight right: the
-// rows' lines tilt TILT_DEGREES, as on the matching face of the cube, while
-// the columns' lines stay vertical. Views without one draw the same in
-// every mode (top's grid is always slanted; see `slant` below).
+// its slabs' columns along that screen direction instead of straight right:
+// the rows' lines tilt TILT_DEGREES, as on the matching face of the cube,
+// while the columns' lines stay vertical. Top's grid is always slanted
+// (see `slant` below).
 //
-// In Iso and Iso-X, a view with `explode` (front, top) draws
+// In Iso and Iso-X, a view with `explode` (front, top, side) draws
 // every plane at once, each as its Iso slice, spread along `explode.axis`
 // from plane planeMax to plane 1 (front: left to right, down 20
-// degrees; top: top to bottom), not touching, all the same size,
+// degrees; top: top to bottom; side: from the upper right down to the
+// lower left, as in the cube), not touching, all the same size,
 // shrunk so the whole set fits from the top of an upright 8-rank grid
 // centered on the bbox to the bottom,
 // left of the plane picker (and right-aligned against it). The selected plane's slab is
@@ -43,16 +44,19 @@ import {
 // (below) gets a halo of the same width. Clicking a square in the
 // selected slice selects its cell; in any other slice it selects only that
 // slice's plane. The selected plane is also drawn flat (as in Basic, or
-// along `explode.flatSteps`) in the lower left corner, clear of the row,
+// along `explode.flatSteps`) in the lower left corner (or with
+// `explode.flatCorner` "bottom-right", side, the lower right, right-aligned
+// with the row), clear of the row,
 // at `explode.flatShrink` of the largest size that fits there up to its
 // Basic size; it shows pieces and selects cells like the selected slice.
 // With `explode.depth`, each slice in the row is drawn as a slab one cell
 // thick: its face is the plane's face, and its depth runs one cell along
-// `depth` (front: back, as in the cube; top: down), showing the
+// `depth` (front: back, as in the cube; top: down; side: toward file 5,
+// up and to the right, as in the cube), showing the
 // `explode.faces` grid edges' side faces, one shaded parallelogram per
 // edge cell in that cell's checker color. The slabs don't touch.
 // Iso shows that fully exploded row. With `explode.animate` (front,
-// top), Iso-X animates it in a loop (see
+// top, side), Iso-X animates it in a loop (see
 // explodeAt): the slabs hold pushed together as one solid block, slide
 // apart (easing in and out) to the fully exploded row, hold there, then
 // slide back together, faster. The slabs stay centered on the fully
@@ -137,6 +141,19 @@ const SLICE_VIEWS = {
     // Down and to the right (tilted clockwise): toward rank 1, like the cube's
     // rank axis reversed.
     isoColStep: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
+    // Files 5..1 from the upper right down to the lower left, as in the
+    // cube: each slab's depth runs one file up and to the right (toward
+    // file 5, the cube's file axis), so file 1 is in front and the slabs
+    // pushed together are the cube's file layers. Each shows its level-5
+    // top and rank-1 end (the cube's top and front faces). The row runs
+    // into the lower left, so the flat slice goes below it on the right.
+    explode: {
+      axis: { x: -Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
+      depth: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
+      faces: [{ edge: "top", brightness: 0.8 }, { edge: "right", brightness: 0.6 }],
+      flatCorner: "bottom-right",
+      animate: true,
+    },
   },
   // The focus level, seen from above as the cube's top face (see `slant`
   // above): rank 1, file 1 at the bottom corner, files up to the right,
@@ -370,6 +387,13 @@ const buildSliceView = (config, bbox, state) => {
   });
   el.appendChild(planePicker.el);
   const pickerGap = PITCH * 0.3;
+  // An exploded row's top: the top of an
+  // upright grid of RANK_MAX rows centered on the bbox, the same for every
+  // exploded view, so their titles line up.
+  const rowTop = center.y - RANK_MAX * PITCH / 2;
+  // An exploded row's right end (and a bottom-right flat slice's): a gap
+  // left of the plane picker, moved to the bbox's right edge.
+  const availMaxX = bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
 
   // The slices to draw for `mode` with plane `selected` selected, as
   // { slices, frame, spread }: `frame` is the extent the title and plane
@@ -402,10 +426,6 @@ const buildSliceView = (config, bbox, state) => {
     const planes = Array.from({ length: config.planeMax }, (_, i) => config.planeMax - i);
     const n = planes.length;
     const availMinX = bbox.minX;
-    const availMaxX = bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
-    // The row's top: the top of an upright grid of RANK_MAX rows centered
-    // on the bbox, the same for every exploded view, so their titles line up.
-    const rowTop = center.y - RANK_MAX * PITCH / 2;
     // One slab's extent at scale 1 (depth included), and at scale s the
     // distance along the axis between neighboring slab centers.
     const unit = extent(slabCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1, slab: true }));
@@ -431,30 +451,36 @@ const buildSliceView = (config, bbox, state) => {
     return { slices: [...row, flatSlice(row, selected)], frame, spread: step - touching };
   };
 
-  // The selected plane, flat, in the bbox's lower left corner: sized from
-  // the largest scale, up to 1 (its Basic size), that keeps it at least
-  // EXPLODE_GAP below every slab of `row` it shares any x with, or left of
-  // it by EXPLODE_GAP plus room for both halos (found by bisection, against
-  // the slabs' bounding boxes).
+  // The selected plane, flat, in the bbox's lower left corner (or, with
+  // `explode.flatCorner` "bottom-right", its lower right, right-aligned
+  // with the row): sized from the largest scale, up to 1 (its Basic size),
+  // that keeps it at least EXPLODE_GAP below every slab of `row` it shares
+  // any x with, or beside it (left of it; bottom-right: right of it) by
+  // EXPLODE_GAP plus room for both halos (found by bisection, against the
+  // slabs' bounding boxes).
   const flatSlice = (row, selected) => {
     const boxes = row.map((sl) => extent(slabCorners(sl)));
     const unit = extent(outerCorners({ plane: selected, flat: true, center: { x: 0, y: 0 }, scale: 1 }));
     const unitW = unit.maxX - unit.minX, unitH = unit.maxY - unit.minY;
     const sideGap = EXPLODE_GAP + 2 * HALO_CELLS * PITCH * row[0].scale;
+    const atRight = config.explode.flatCorner === "bottom-right";
     const fits = (scale) => {
       const w = unitW * scale, h = unitH * scale;
-      const top = bbox.maxY - h;
-      return boxes.every((b) => b.minX >= bbox.minX + w + sideGap || b.maxY + EXPLODE_GAP <= top);
+      const clearX = atRight
+        ? (b) => b.maxX + sideGap <= availMaxX - w
+        : (b) => b.minX >= bbox.minX + w + sideGap;
+      return boxes.every((b) => clearX(b) || b.maxY + EXPLODE_GAP <= bbox.maxY - h);
     };
     let lo = 0, hi = 1;
     if (fits(hi)) lo = hi;
     else for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
     // Drawn at `explode.flatShrink` (default 1) of that scale: left-aligned
-    // with the bbox's left edge, vertically centered where the full size
-    // one would be.
+    // with the bbox's left edge (bottom-right: right-aligned with the row),
+    // vertically centered where the full size one would be.
     const scale = lo * (config.explode.flatShrink ?? 1);
     const w = unitW * scale, h = unitH * lo;
-    return { plane: selected, flat: true, center: { x: bbox.minX + w / 2, y: bbox.maxY - h / 2 }, scale };
+    const cx = atRight ? availMaxX - w / 2 : bbox.minX + w / 2;
+    return { plane: selected, flat: true, center: { x: cx, y: bbox.maxY - h / 2 }, scale };
   };
 
   // Rebuilds the slices' groups for `mode` with plane `selected`, and
