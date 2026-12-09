@@ -62,8 +62,9 @@ CWD. It:
    on two of them in `#999933` (level+rank), `#339999` (level+file) or
    `#993399` (rank+file), and the selected cell, when on the surface, in
    `#ff8000`; screenshots `screenshot-level2.png`.
-4. Confirms the diagonal overlay (`#diag-squares`) starts hidden, clicks the
-   diag toggle, confirms it shows, and prints its distinct stroke colors;
+4. Confirms the diagonal overlay (`#diag-squares`) starts shown (diagonals
+   default to ON), clicks the diag toggle to hide it and again to re-show it,
+   and prints its distinct stroke colors;
    screenshots `screenshot-diag-on.png`.
 5. Clicks rank 5 and file 2 in the cell indicator cube, confirming its highlights
    show only `rank` (4 -> 5) and `file` (1 -> 2) changed, then file 1.
@@ -208,8 +209,9 @@ focus level: 1 -> 2
 indicator cube highlights at 2,4,1: L 4, R 4, F 39, LR 0, LF 8, RF 5, LRF 1
 indicator cube highlights at 5,4,1: L 32, R 0, F 32, LR 4, LF 15, RF 4, LRF 2
 indicator cube highlights at 2,4,2: L 11, R 8, F 11, LR 1, LF 1, RF 1, LRF 0
-diag overlay display (before toggle): none
-diag overlay display (after toggle): inline
+diag overlay display (default): inline
+diag overlay display (after toggle): none
+diag overlay display (after second toggle): inline
 diag square colors (hex): #1953ff | #b300b3 | #b34100 | #178217
 rank 5, file 2: widgets level 2, rank 5, file 2, diag ON
 file 1: widgets level 2, rank 5, file 1, diag ON

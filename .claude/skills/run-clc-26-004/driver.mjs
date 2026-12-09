@@ -130,9 +130,9 @@ try {
   await page.screenshot({ path: path.join(outDir, "screenshot-level2.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot-level2.png")}`);
 
-  // The diag-square overlay defaults to off; confirm that, then toggle it on
-  // via the diag-toggle widget's single click target (see buildDiagToggle in
-  // src/display/widgets/diagToggle.ts) and confirm squares appear.
+  // The diag-square overlay defaults to on; confirm that, then toggle it off
+  // and back on via the diag-toggle widget's single click target (see
+  // buildDiagToggle in src/display/widgets/diagToggle.ts).
   const sampleDiagColors = () => page.$$eval("#diag-squares polygon", (els) => {
     const set = new Set();
     for (const el of els) {
@@ -142,20 +142,29 @@ try {
     return [...set];
   });
 
+  const diagToggleTarget = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
   const diagDisplayBefore = await page.locator("#diag-squares").getAttribute("display");
-  console.log(`diag overlay display (before toggle): ${diagDisplayBefore}`);
-  if (diagDisplayBefore !== "none") {
-    console.error("FAIL: diag overlay should default to hidden (display=none)");
+  console.log(`diag overlay display (default): ${diagDisplayBefore}`);
+  if (diagDisplayBefore !== "inline") {
+    console.error("FAIL: diag overlay should default to shown (display=inline)");
     exitCode = 1;
   }
 
-  await page.locator('#diag-toggle rect[style*="cursor: pointer"]').click();
+  await diagToggleTarget.click();
+  const diagDisplayOff = await page.locator("#diag-squares").getAttribute("display");
+  console.log(`diag overlay display (after toggle): ${diagDisplayOff}`);
+  if (diagDisplayOff !== "none") {
+    console.error("FAIL: clicking the diag toggle did not hide diag squares");
+    exitCode = 1;
+  }
+
+  await diagToggleTarget.click();
   const diagDisplayAfter = await page.locator("#diag-squares").getAttribute("display");
   const diagColors = await sampleDiagColors();
-  console.log(`diag overlay display (after toggle): ${diagDisplayAfter}`);
+  console.log(`diag overlay display (after second toggle): ${diagDisplayAfter}`);
   console.log("diag square colors (hex):", diagColors.join(" | ") || "(none)");
   if (diagDisplayAfter !== "inline" || diagColors.length === 0) {
-    console.error("FAIL: clicking the diag toggle did not reveal diag squares");
+    console.error("FAIL: clicking the diag toggle again did not re-show diag squares");
     exitCode = 1;
   }
 
@@ -211,7 +220,7 @@ try {
       exitCode = 1;
     }
   };
-  const CUBE_INIT = { view: "cube-view", perspective: "all", level: 1, rank: 4, file: 1, show3dDiagonals: false };
+  const CUBE_INIT = { view: "cube-view", perspective: "all", level: 1, rank: 4, file: 1, show3dDiagonals: true };
 
   // The cell display (top right) shows the focus cell (level, rank, file):
   // coordinates, the piece's color, letter (colored like the piece) and
