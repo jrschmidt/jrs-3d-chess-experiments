@@ -151,8 +151,15 @@ CWD. It:
    cube's plus the flat slice's (screenshots `screenshot-<view>-iso.png`).
    Clicking a square in level 5's slice selects only level 5 (the halo
    moves there); clicking 2,7 in it selects 5,7,2; picking the level back
-   and clicking the flat slice's 2,8,1 square restores the cell. Iso-X
-   must draw the same, with `data-iso-x-phase` `static`. Front in Iso must draw
+   and clicking the flat slice's 2,8,1 square restores the cell. In Iso-X,
+   Top must draw the same, with `data-iso-x-phase` `static`; Top View Slant
+   must animate like Front View (the same checks as Front's Iso-X animation
+   below, on `#top-slant-view`: 5 slabs pressed into one block with each
+   level's face one cell below the next, 240 squares, 65 edge polygons;
+   screenshots `screenshot-top-slant-isox-block/expanding/expanded.png`).
+   Slice groups carry `data-plane` (slabs) or `data-flat`, and the driver
+   orders them by plane (5..1, then flat), since Top View Slant draws its
+   lower slabs first. Front in Iso must draw
    all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each an Iso
    slice, all the same size, the selected rank's slab surrounded by a halo half a
@@ -175,7 +182,7 @@ CWD. It:
    selected, then clicks flat square 4,2 and confirms 2,5,4 is selected
    (`screenshot-front-iso-rank5.png`), then restores rank 8 and the
    carried cell. Then picks Iso-X and follows the Front View's animation
-   (`data-iso-x-phase` and `data-iso-x-explode` on `#front-view`; slab
+   (`checkIsoXAnimation`; `data-iso-x-phase` and `data-iso-x-explode` on `#front-view`; slab
    positions include each `.slice` group's translate): the block right away
    (explode 0, adjacent faces one cell apart, the selected rank's halo at
    opacity 0), a sample partway through the expansion (face spacing cell +

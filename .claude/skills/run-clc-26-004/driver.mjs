@@ -201,6 +201,124 @@ try {
     return `${r.width.toFixed(1)}x${r.height.toFixed(1)}`;
   }, sel);
   const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
+  // Iso-X: Front View and Top View Slant animate in a loop (data-iso-x-phase
+  // and data-iso-x-explode on #<prefix>-view): hold the solid block (800 ms;
+  // explode 0, each slab's face one cell along the axis from the one
+  // behind it), expand easing in and out (1200 ms), hold fully exploded
+  // (5000 ms; exactly Iso's row), contract (300 ms), then again. Each
+  // slab's group is moved by a translate, keeping the row centered on
+  // Iso's; partway, neighboring faces are cell + f * (full - cell)
+  // apart. The selected rank's halo (#<prefix>-halo-slab) fades in at the
+  // end of the expansion and out over the contraction; the flat
+  // slice's halo always shows. The title, plane picker and flat slice
+  // never move. Iso doesn't animate, and returning to Iso-X restarts at
+  // the block.
+  const checkIsoXAnimation = async (prefix, { label, slabs: slabCount, squares: squareCount, edges: edgeCount }) => {
+  const rowInfo = () => page.evaluate(({ prefix, slabCount }) => {
+    const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+    const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
+    const shift = (g) => {
+      const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(g.getAttribute("transform") ?? "");
+      return m ? [Number(m[1]), Number(m[2])] : [0, 0];
+    };
+    const moved = (g, sel) => {
+      const [dx, dy] = shift(g);
+      return [...g.querySelectorAll(sel)].map(parse).map((pts) => pts.map(([x, y]) => [x + dx, y + dy]));
+    };
+    const slabs = groups.slice(0, slabCount);
+    const faces = slabs.map((g) => {
+      const all = moved(g, ".checkers polygon").flat();
+      return { x: all.reduce((t, q) => t + q[0], 0) / all.length, y: all.reduce((t, q) => t + q[1], 0) / all.length };
+    });
+    const rowPts = slabs.flatMap((g) => [...moved(g, ".checkers polygon"), ...moved(g, ".edges polygon")].flat());
+    const xs = rowPts.map((q) => q[0]), ys = rowPts.map((q) => q[1]);
+    const first = parse(slabs[0].querySelector(".checkers polygon"));
+    const title = document.getElementById(`${prefix}-title`);
+    const view = document.getElementById(`${prefix}-view`);
+    const slabHalo = document.getElementById(`${prefix}-halo-slab`);
+    return {
+      phase: view.getAttribute("data-iso-x-phase"), f: Number(view.getAttribute("data-iso-x-explode")),
+      haloOpacity: slabHalo ? Number(slabHalo.getAttribute("opacity") ?? 1) : null,
+      flatHalo: Boolean(document.getElementById(`${prefix}-halo-flat`)?.childElementCount),
+      squares: document.querySelectorAll(`#${prefix}-slices .checkers polygon`).length,
+      edges: document.querySelectorAll(`#${prefix}-slices .edges polygon`).length,
+      faces, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
+      cell: Math.hypot(first[1][0] - first[0][0], first[1][1] - first[0][1]),
+      fixed: [title.getAttribute("x"), title.getAttribute("y"),
+        document.getElementById(`${prefix}-plane-picker`).getAttribute("transform"),
+        groups[slabCount] ? [...groups[slabCount].querySelectorAll(".checkers polygon")].map((p) => p.getAttribute("points")).join(" ") : "",
+        groups[slabCount]?.getAttribute("transform") ?? ""].join(" | "),
+    };
+  }, { prefix, slabCount });
+  const phaseAttr = () => page.evaluate((prefix) => document.getElementById(`${prefix}-view`).getAttribute("data-iso-x-phase"), prefix);
+  const isoRow = await rowInfo();
+  const tClick = Date.now();
+  await page.locator('#view-mode-picker [data-value="isoX"]').click();
+  const at = {};
+  const waitPhase = async (ph, timeout) => {
+    await page.waitForFunction(({ prefix, ph }) => document.getElementById(`${prefix}-view`).getAttribute("data-iso-x-phase") === ph,
+      { prefix, ph }, { timeout, polling: 10 });
+    at[ph] = Date.now() - tClick;
+  };
+  const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
+  const shot = async (name) => {
+    await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-isox-${name}.png`) });
+    console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-isox-${name}.png`)}`);
+  };
+  await waitPhase("block", 500);
+  const block = await rowInfo();
+  await shot("block");
+  await waitPhase("expand", 3000);
+  // Sample about halfway through the expansion.
+  await page.waitForTimeout(500);
+  const mid = await rowInfo();
+  await shot("expanding");
+  await waitPhase("expanded", 3000);
+  const expanded = await rowInfo();
+  await shot("expanded");
+  await waitPhase("contract", 7000);
+  await waitPhase("block", 2000);
+  const again = await rowInfo();
+  const full = spacing(isoRow), sBlock = spacing(block), sMid = spacing(mid), sExp = spacing(expanded);
+  const near = (a, b, tol) => Math.abs(a - b) < tol;
+  const checks = {
+    block: block.phase === "block" && block.f === 0 && sBlock.every((d) => near(d, block.cell, 0.5)),
+    midway: mid.phase === "expand" && mid.f > 0 && mid.f < 1
+      && sMid.every((d, i) => near(d, block.cell + mid.f * (full[i] - block.cell), 0.5)),
+    expanded: expanded.phase === "expanded" && expanded.f === 1
+      && expanded.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05)),
+    againBlock: again.f === 0 && spacing(again).every((d) => near(d, block.cell, 0.5)),
+    centered: [block, mid, expanded, again].every((r) => near(r.cx, isoRow.cx, 1) && near(r.cy, isoRow.cy, 1)),
+    fixed: [block, mid, expanded, again].every((r) => r.fixed === isoRow.fixed),
+    complete: [block, mid, expanded, again].every((r) => r.squares === squareCount && r.edges === edgeCount && r.flatHalo),
+    halo: block.haloOpacity === 0 && again.haloOpacity === 0 && expanded.haloOpacity === 1 && isoRow.haloOpacity === 1,
+    // From the click: expand at ~800 ms, expanded at ~2000, contract at
+    // ~7000, block again at ~7300 (polling and screenshots run late).
+    timing: at.expand > 700 && at.expand < 1200 && at.expanded > 1900 && at.expanded < 2400
+      && at.contract > 6900 && at.contract < 7500 && at.block > 7200 && at.block < 7800,
+  };
+  console.log(`${prefix} iso-x animation: spacing block ${sBlock[0].toFixed(1)} (cell ${block.cell.toFixed(1)}), at f ${mid.f} ${sMid[0].toFixed(1)}, expanded ${sExp[0].toFixed(1)} (iso ${full[0].toFixed(1)}); halo opacity ${block.haloOpacity}/${mid.haloOpacity}/${expanded.haloOpacity}/${again.haloOpacity}; phases at expand ${at.expand}, expanded ${at.expanded}, contract ${at.contract}, block ${at.block} ms; ${JSON.stringify(checks)}`);
+  if (Object.values(checks).some((ok) => !ok)) {
+    console.error(`FAIL: ${label} in Iso-X should hold the block 800 ms, expand (eased) for 1200 ms, hold Iso's exploded row 5000 ms and contract in 300 ms, centered on Iso's row, the selected rank's halo fading in at the end of the expansion and out over the contraction, with the title, plane picker and flat slice fixed`);
+    exitCode = 1;
+  }
+  // Iso doesn't animate; Iso-X restarts at the block.
+  await page.locator('#view-mode-picker [data-value="iso"]').click();
+  const isoPhase = await phaseAttr();
+  await page.waitForTimeout(1500);
+  const isoLater = await rowInfo();
+  await page.locator('#view-mode-picker [data-value="isoX"]').click();
+  const restart = await phaseAttr();
+  const isoStill = isoLater.phase === "static" && isoLater.f === 1 && isoLater.fixed === isoRow.fixed
+    && isoLater.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05));
+  console.log(`${prefix} iso: phase ${isoPhase}, after 1500 ms ${isoLater.phase} (still exploded ${isoStill}); back in iso-x: phase ${restart}`);
+  if (isoPhase !== "static" || !isoStill || restart !== "block") {
+    console.error("FAIL: Iso should show the exploded row without animating, and Iso-X should restart at the block");
+    exitCode = 1;
+  }
+  await page.locator('#view-mode-picker [data-value="iso"]').click();
+  };
+
   // displayState isn't shown on the page, so it's checked through the
   // widgets that show it (the cell indicator cube's highlights and the diag toggle); `view` and `perspective` in `expected` aren't
   // checked here (the view is checked by which group sceneDisplay shows).
@@ -705,7 +823,7 @@ try {
       const sepX = (await separatorInfo()).x;
       const topInfo = () => page.evaluate((prefix) => {
         const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-        const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)];
+        const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
         const halo = (name) => document.getElementById(`${prefix}-halo-${name}`);
         const flatPolys = groups[5] ? [...groups[5].querySelectorAll(".checkers polygon")] : [];
         return {
@@ -760,7 +878,7 @@ try {
       // Clicks: the slice groups are level 5..1, then the flat slice (6th).
       const clickIn = async (groupIndex, col, row) => {
         const c = await page.evaluate(({ prefix, groupIndex, i }) => {
-          const r = document.querySelectorAll(`#${prefix}-slices > .slice`)[groupIndex]
+          const r = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane))[groupIndex]
             .querySelectorAll(".checkers polygon")[i].getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         }, { prefix, groupIndex, i: (row - 1) * cols + (col - 1) });
@@ -779,15 +897,20 @@ try {
         console.error(`FAIL: ${label} in Iso should move the halo to level 5's slice when it is picked`);
         exitCode = 1;
       }
-      // Iso-X: the same, still.
-      const isoBefore = await topInfo();
-      await page.locator('#view-mode-picker [data-value="isoX"]').click();
-      await page.waitForTimeout(300);
-      const isoX = await topInfo();
-      console.log(`${prefix} iso-x: same as iso ${isoX.points === isoBefore.points}; phase ${isoX.phase}`);
-      if (isoX.points !== isoBefore.points || isoX.phase !== "static") {
-        console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso, without animating`);
-        exitCode = 1;
+      // Iso-X: Top View Slant animates like Front View; Top draws the
+      // same as in Iso, still.
+      if (slant) {
+        await checkIsoXAnimation(prefix, { label, slabs: 5, squares: 240, edges: 65 });
+      } else {
+        const isoBefore = await topInfo();
+        await page.locator('#view-mode-picker [data-value="isoX"]').click();
+        await page.waitForTimeout(300);
+        const isoX = await topInfo();
+        console.log(`${prefix} iso-x: same as iso ${isoX.points === isoBefore.points}; phase ${isoX.phase}`);
+        if (isoX.points !== isoBefore.points || isoX.phase !== "static") {
+          console.error(`FAIL: ${label} in Iso-X should draw the same as in Iso, without animating`);
+          exitCode = 1;
+        }
       }
     } else {
       // Iso: Front draws all 8 rank
@@ -971,121 +1094,7 @@ try {
       await page.locator('#front-plane-picker [data-value="8"]').click();
       await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
       await checkState("front back in iso, carried cell restored", expected);
-      // Iso-X: the Front View animates in a loop (data-iso-x-phase and
-      // data-iso-x-explode on #front-view): hold the solid block (800 ms;
-      // explode 0, each slab's face one cell along the axis from the one
-      // behind it), expand easing in and out (1200 ms), hold fully exploded
-      // (5000 ms; exactly Iso's row), contract (300 ms), then again. Each
-      // slab's group is moved by a translate, keeping the row centered on
-      // Iso's; partway, neighboring faces are cell + f * (full - cell)
-      // apart. The selected rank's halo (#front-halo-slab) fades in at the
-      // end of the expansion and out over the contraction; the flat
-      // slice's halo always shows. The title, plane picker and flat slice
-      // never move. Iso doesn't animate, and returning to Iso-X restarts at
-      // the block.
-      const rowInfo = () => page.evaluate(() => {
-        const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
-        const groups = [...document.querySelectorAll("#front-slices > .slice")];
-        const shift = (g) => {
-          const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(g.getAttribute("transform") ?? "");
-          return m ? [Number(m[1]), Number(m[2])] : [0, 0];
-        };
-        const moved = (g, sel) => {
-          const [dx, dy] = shift(g);
-          return [...g.querySelectorAll(sel)].map(parse).map((pts) => pts.map(([x, y]) => [x + dx, y + dy]));
-        };
-        const slabs = groups.slice(0, 8);
-        const faces = slabs.map((g) => {
-          const all = moved(g, ".checkers polygon").flat();
-          return { x: all.reduce((t, q) => t + q[0], 0) / all.length, y: all.reduce((t, q) => t + q[1], 0) / all.length };
-        });
-        const rowPts = slabs.flatMap((g) => [...moved(g, ".checkers polygon"), ...moved(g, ".edges polygon")].flat());
-        const xs = rowPts.map((q) => q[0]), ys = rowPts.map((q) => q[1]);
-        const first = parse(slabs[0].querySelector(".checkers polygon"));
-        const title = document.getElementById("front-title");
-        const view = document.getElementById("front-view");
-        const slabHalo = document.getElementById("front-halo-slab");
-        return {
-          phase: view.getAttribute("data-iso-x-phase"), f: Number(view.getAttribute("data-iso-x-explode")),
-          haloOpacity: slabHalo ? Number(slabHalo.getAttribute("opacity") ?? 1) : null,
-          flatHalo: Boolean(document.getElementById("front-halo-flat")?.childElementCount),
-          squares: document.querySelectorAll("#front-slices .checkers polygon").length,
-          edges: document.querySelectorAll("#front-slices .edges polygon").length,
-          faces, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
-          cell: Math.hypot(first[1][0] - first[0][0], first[1][1] - first[0][1]),
-          fixed: [title.getAttribute("x"), title.getAttribute("y"),
-            document.getElementById("front-plane-picker").getAttribute("transform"),
-            groups[8] ? [...groups[8].querySelectorAll(".checkers polygon")].map((p) => p.getAttribute("points")).join(" ") : "",
-            groups[8]?.getAttribute("transform") ?? ""].join(" | "),
-        };
-      });
-      const phaseAttr = () => page.evaluate(() => document.getElementById("front-view").getAttribute("data-iso-x-phase"));
-      const isoRow = await rowInfo();
-      const tClick = Date.now();
-      await page.locator('#view-mode-picker [data-value="isoX"]').click();
-      const at = {};
-      const waitPhase = async (ph, timeout) => {
-        await page.waitForFunction((ph) => document.getElementById("front-view").getAttribute("data-iso-x-phase") === ph,
-          ph, { timeout, polling: 10 });
-        at[ph] = Date.now() - tClick;
-      };
-      const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
-      const shot = async (name) => {
-        await page.screenshot({ path: path.join(outDir, `screenshot-front-isox-${name}.png`) });
-        console.log(`screenshot: ${path.join(outDir, `screenshot-front-isox-${name}.png`)}`);
-      };
-      await waitPhase("block", 500);
-      const block = await rowInfo();
-      await shot("block");
-      await waitPhase("expand", 3000);
-      // Sample about halfway through the expansion.
-      await page.waitForTimeout(500);
-      const mid = await rowInfo();
-      await shot("expanding");
-      await waitPhase("expanded", 3000);
-      const expanded = await rowInfo();
-      await shot("expanded");
-      await waitPhase("contract", 7000);
-      await waitPhase("block", 2000);
-      const again = await rowInfo();
-      const full = spacing(isoRow), sBlock = spacing(block), sMid = spacing(mid), sExp = spacing(expanded);
-      const near = (a, b, tol) => Math.abs(a - b) < tol;
-      const checks = {
-        block: block.phase === "block" && block.f === 0 && sBlock.every((d) => near(d, block.cell, 0.5)),
-        midway: mid.phase === "expand" && mid.f > 0 && mid.f < 1
-          && sMid.every((d, i) => near(d, block.cell + mid.f * (full[i] - block.cell), 0.5)),
-        expanded: expanded.phase === "expanded" && expanded.f === 1
-          && expanded.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05)),
-        againBlock: again.f === 0 && spacing(again).every((d) => near(d, block.cell, 0.5)),
-        centered: [block, mid, expanded, again].every((r) => near(r.cx, isoRow.cx, 1) && near(r.cy, isoRow.cy, 1)),
-        fixed: [block, mid, expanded, again].every((r) => r.fixed === isoRow.fixed),
-        complete: [block, mid, expanded, again].every((r) => r.squares === 225 && r.edges === 80 && r.flatHalo),
-        halo: block.haloOpacity === 0 && again.haloOpacity === 0 && expanded.haloOpacity === 1 && isoRow.haloOpacity === 1,
-        // From the click: expand at ~800 ms, expanded at ~2000, contract at
-        // ~7000, block again at ~7300 (polling and screenshots run late).
-        timing: at.expand > 700 && at.expand < 1200 && at.expanded > 1900 && at.expanded < 2400
-          && at.contract > 6900 && at.contract < 7500 && at.block > 7200 && at.block < 7800,
-      };
-      console.log(`front iso-x animation: spacing block ${sBlock[0].toFixed(1)} (cell ${block.cell.toFixed(1)}), at f ${mid.f} ${sMid[0].toFixed(1)}, expanded ${sExp[0].toFixed(1)} (iso ${full[0].toFixed(1)}); halo opacity ${block.haloOpacity}/${mid.haloOpacity}/${expanded.haloOpacity}/${again.haloOpacity}; phases at expand ${at.expand}, expanded ${at.expanded}, contract ${at.contract}, block ${at.block} ms; ${JSON.stringify(checks)}`);
-      if (Object.values(checks).some((ok) => !ok)) {
-        console.error("FAIL: Front View in Iso-X should hold the block 800 ms, expand (eased) for 1200 ms, hold Iso's exploded row 5000 ms and contract in 300 ms, centered on Iso's row, the selected rank's halo fading in at the end of the expansion and out over the contraction, with the title, plane picker and flat slice fixed");
-        exitCode = 1;
-      }
-      // Iso doesn't animate; Iso-X restarts at the block.
-      await page.locator('#view-mode-picker [data-value="iso"]').click();
-      const isoPhase = await phaseAttr();
-      await page.waitForTimeout(1500);
-      const isoLater = await rowInfo();
-      await page.locator('#view-mode-picker [data-value="isoX"]').click();
-      const restart = await phaseAttr();
-      const isoStill = isoLater.phase === "static" && isoLater.f === 1 && isoLater.fixed === isoRow.fixed
-        && isoLater.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05));
-      console.log(`front iso: phase ${isoPhase}, after 1500 ms ${isoLater.phase} (still exploded ${isoStill}); back in iso-x: phase ${restart}`);
-      if (isoPhase !== "static" || !isoStill || restart !== "block") {
-        console.error("FAIL: Iso should show the exploded row without animating, and Iso-X should restart at the block");
-        exitCode = 1;
-      }
-      await page.locator('#view-mode-picker [data-value="iso"]').click();
+      await checkIsoXAnimation("front", { label: "Front View", slabs: 8, squares: 225, edges: 80 });
     }
     await page.locator('#view-mode-picker [data-value="basic"]').click();
     const basic = await gridShape();
