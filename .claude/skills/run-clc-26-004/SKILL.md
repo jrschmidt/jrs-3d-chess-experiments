@@ -94,8 +94,7 @@ CWD. It:
    shown and no widget moved. Checks its cell and piece counts for the
    carried plane (Front rank 8: 25/25, Top level 2:
    40/20, Side file 1: 40/20), and that its icons match the other flat
-   views' size (Top's are shrunk with its slanted grid: smaller, but
-   more than 80% of it), and that its grid and plane picker are left
+   views' size, and that its grid and plane picker are left
    of the separator line. In Front it also checks that the cube's
    icons are no larger than that, and that the cell display
    still shows the Triton at 2,8,1 and its diag color (diagonals carry
@@ -131,8 +130,8 @@ CWD. It:
    classes `checkers`, `edges`, `diag-squares`, `frame` and `pieces`
    (selectors like `#<view>-slices .checkers polygon`; the driver's
    `unionBox(sel)` merges their client rects). Top View in Basic must
-   be the cube's top face (row lines -20 degrees, column lines -160, up to
-   the left). Top and Side in Iso must draw their 5 planes (levels / files)
+   be upright like the others (row lines level, column lines vertical),
+   5 cells wide and 8 tall. Top and Side in Iso must draw their 5 planes (levels / files)
    exploded: 6 `.slice` groups of 40 squares (planes 5..1, then the
    selected plane flat), 13 edge polygons per slab. Top: a left-aligned
    vertical stack, the flat slice in the lower left, upright, taller than

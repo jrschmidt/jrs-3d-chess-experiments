@@ -27,7 +27,7 @@ import {
 // In the Iso view modes (Iso and Iso-X), a view with an `isoColStep` draws
 // its slabs' columns along that screen direction instead of straight right:
 // the rows' lines tilt TILT_DEGREES, as on the matching face of the cube,
-// while the columns' lines stay vertical. Top's grid is always slanted
+// while the columns' lines stay vertical. Top's exploded slabs are slanted
 // (see `slant` below).
 //
 // In Iso and Iso-X, a view with `explode` (front, top, side) draws
@@ -43,8 +43,7 @@ import {
 // neighboring slabs cover the parts that reach under them); the flat slice
 // (below) gets a halo of the same width. Clicking a square in the
 // selected slice selects its cell; in any other slice it selects only that
-// slice's plane. The selected plane is also drawn flat (as in Basic, or
-// along `explode.flatSteps`) in the lower left corner (or with
+// slice's plane. The selected plane is also drawn flat (as in Basic) in the lower left corner (or with
 // `explode.flatCorner` "bottom-right", side, the lower right, right-aligned
 // with the row), clear of the row, at FLAT_SCALE of its Basic size in
 // every view (so all three big slices' cells are the same size), or
@@ -74,11 +73,10 @@ import {
 // `data-iso-x-phase` and `data-iso-x-explode`.
 // Otherwise Iso-X draws like Iso.
 //
-// A view with `slant` (Top View) draws its grid as the cube's top
-// face: columns (files) along `slant.col`, up and to the right, rows
-// (ranks) along `slant.row`, up and to the left, in every view mode. It is
-// shrunk so it fits the bbox's width with the plane picker right of it,
-// its left corner on the bbox's left edge, centered on the bbox's height.
+// A view with `slant` (Top View) draws its exploded slabs (Iso and Iso-X)
+// as the cube's top face: columns (files) along `slant.col`, up and to the
+// right, rows (ranks) along `slant.row`, up and to the left. In Basic it is
+// upright like the other slice views (files right, ranks up).
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
@@ -156,9 +154,10 @@ const SLICE_VIEWS = {
       animate: true,
     },
   },
-  // The focus level, seen from above as the cube's top face (see `slant`
-  // above): rank 1, file 1 at the bottom corner, files up to the right,
-  // ranks up to the left.
+  // The focus level, seen from above: in Basic upright (files right, ranks
+  // up, rank 8, file 1 at the top left); exploded, as the cube's top face
+  // (see `slant` above): rank 1, file 1 at the bottom corner, files up to
+  // the right, ranks up to the left.
   "top-view": {
     id: "top-view", prefix: "top", cols: FILE_MAX, rows: RANK_MAX, rowsAreLevels: false,
     title: "Top View", planeName: "Level", planeField: "level", planeLabel: "LEVEL", planeMax: LEVEL_MAX,
@@ -170,13 +169,12 @@ const SLICE_VIEWS = {
     },
     // Levels 5..1 stacked top to bottom, each a slab one level thick
     // (depth down), showing its rank-1 (lower right) and file-1 (lower
-    // left) side faces, like the cube. The flat slice is upright: files
-    // to the right, ranks up (rank 8, file 1 at its top left).
+    // left) side faces, like the cube. The flat slice is upright, as in
+    // Basic.
     explode: {
       axis: { x: 0, y: 1 },
       depth: { x: 0, y: 1 },
       faces: [{ edge: "bottom", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
-      flatSteps: { col: { x: 1, y: 0 }, row: { x: 0, y: -1 } },
       // In Iso-X the levels press together into one solid block (like the
       // cube's) and pull apart again, as Front's ranks do.
       animate: true,
@@ -187,7 +185,7 @@ const SLICE_VIEWS = {
 // The screen step for one column and one row of a slice view's grid in
 // view mode `viewMode` (see the Iso note above SLICE_VIEWS).
 const gridSteps = (config, viewMode) => {
-  if (config.slant) {
+  if (config.slant && viewMode !== "basic") {
     const { col, row } = config.slant;
     return { col: { x: col.x * PITCH, y: col.y * PITCH }, row: { x: row.x * PITCH, y: row.y * PITCH } };
   }
@@ -307,15 +305,12 @@ const buildSliceView = (config, bbox, state) => {
   // The grid's unscaled steps for the current view mode (see layout), and
   // for a flat slice. A placed slice is { plane, center, scale, flat? };
   // its plane is null when it shows whatever plane is selected (the
-  // single-slice layouts), and a flat one is drawn with Basic's steps (or
-  // `explode.flatSteps`) in any mode. gridPoint
+  // single-slice layouts), and a flat one is drawn with Basic's steps in
+  // any mode. gridPoint
   // is the screen point at grid position (col, row) of a slice: square
   // (col, row) is centered on whole numbers, its corners on the halves.
   let steps = gridSteps(config, state.viewMode);
-  const unitFlat = config.explode?.flatSteps;
-  const flatSteps = unitFlat
-    ? { col: { x: unitFlat.col.x * PITCH, y: unitFlat.col.y * PITCH }, row: { x: unitFlat.row.x * PITCH, y: unitFlat.row.y * PITCH } }
-    : gridSteps(config, "basic");
+  const flatSteps = gridSteps(config, "basic");
   const gridPoint = (slice, col, row) => {
     const st = slice.flat ? flatSteps : steps;
     const c = (col - (config.cols + 1) / 2) * slice.scale, r = (row - (config.rows + 1) / 2) * slice.scale;
@@ -409,14 +404,6 @@ const buildSliceView = (config, bbox, state) => {
   // exploded than touching (see applyExplode).
   const placedSlices = (mode, selected) => {
     if (exploded(mode)) return explodedSlices(selected);
-    if (config.slant) {
-      // Fit the width left of the picker; left corner on the bbox's edge.
-      const unit = extent(outerCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1 }));
-      const avail = bbox.maxX - bbox.minX - (planePicker.maxX - planePicker.minX) - pickerGap;
-      const scale = Math.min(1, avail / (unit.maxX - unit.minX));
-      const one = { plane: null, scale, center: { x: bbox.minX - unit.minX * scale, y: center.y - (unit.minY + unit.maxY) / 2 * scale } };
-      return { slices: [one], frame: extent(outerCorners(one)), spread: 0 };
-    }
     const one = { plane: null, center, scale: 1 };
     return { slices: [one], frame: extent(outerCorners(one)), spread: 0 };
   };
@@ -642,10 +629,10 @@ const buildSliceView = (config, bbox, state) => {
     titleEl = newTitle;
     subtitleEl = newSubtitle;
 
-    // Exploded or slanted, the picker moves right of the frame and is centered on its
+    // Exploded, the picker moves right of the frame and is centered on its
     // height, its top kept inside the bbox.
     let pickerDx = 0, pickerDy = 0;
-    if (exploded(mode) || config.slant) {
+    if (exploded(mode)) {
       const rowMidY = (frame.minY + frame.maxY) / 2;
       pickerDx = all.maxX + pickerGap - planePicker.minX;
       pickerDy = Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);

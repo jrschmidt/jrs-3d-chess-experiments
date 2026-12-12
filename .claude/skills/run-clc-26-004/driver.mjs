@@ -581,11 +581,9 @@ try {
       console.error(`FAIL: ${label} should show ${cells} cells and ${pieces} pieces`);
       exitCode = 1;
     }
-    // The flat views' icons all match, and the cube's are no larger. Top
-    // View's are shrunk with its slanted grid (to fit beside its picker).
+    // The flat views' icons all match, and the cube's are no larger.
     const isTop = prefix === "top";
-    if (isTop ? !(parseFloat(size) < parseFloat(flatIconSize) && parseFloat(size) > 0.8 * parseFloat(flatIconSize))
-        : size !== flatIconSize) {
+    if (size !== flatIconSize) {
       console.error(`FAIL: ${label} icons are not the same size as the other flat views' icons`);
       exitCode = 1;
     }
@@ -744,7 +742,7 @@ try {
     await checkState(`${prefix} after plane picker back to ${start}`, expected);
 
     // In Iso view mode, Front, Top and Side explode (below). Basic puts the
-    // square grid back (Top: its slanted grid).
+    // square grid back.
     const gridShape = () => page.evaluate((prefix) => {
       const pts = document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("points")
         .split(" ").map((p) => p.split(",").map(Number));
@@ -753,20 +751,21 @@ try {
       return {
         rowLine: deg(pts[0], pts[1]), colLine: deg(pts[0], pts[3]), colLineDx: pts[3][0] - pts[0][0],
         titleBottom: box(`${prefix}-subtitle`).bottom, gridTop: unionBox(`#${prefix}-slices .checkers`).top,
-        gridRight: unionBox(`#${prefix}-slices .checkers`).right, pickerLeft: box(`${prefix}-plane-picker`).left,
+        gridRight: unionBox(`#${prefix}-slices .checkers`).right, gridLeft: unionBox(`#${prefix}-slices .checkers`).left,
+        gridBottom: unionBox(`#${prefix}-slices .checkers`).bottom, pickerLeft: box(`${prefix}-plane-picker`).left,
         pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
         points: [...document.querySelectorAll(`#${prefix}-slices .checkers polygon, #${prefix}-slices .diag-squares polygon`)]
           .map((p) => p.getAttribute("points")).join(" | "),
       };
     }, prefix);
-    // Top View in Basic is the cube's top face: row lines (along the
-    // files) at -20 deg, column lines (along the ranks) at -160 deg (up to
-    // the left).
-    const topBasic = isTop ? await gridShape() : null;
+    // Top View in Basic is upright like the others, 5 files wide and 8
+    // ranks tall.
     if (isTop) {
-      console.log(`top basic: row line ${topBasic.rowLine.toFixed(2)} deg (want -20), column line ${topBasic.colLine.toFixed(2)} deg (want -160)`);
-      if (Math.abs(topBasic.rowLine + 20) > 0.01 || Math.abs(topBasic.colLine + 160) > 0.01) {
-        console.error("FAIL: Top View in Basic should draw the cube's top face (row lines at -20 deg, column lines at -160 deg)");
+      const topBasic = await gridShape();
+      const ratio = (topBasic.gridBottom - topBasic.gridTop) / (topBasic.gridRight - topBasic.gridLeft);
+      console.log(`top basic: row line ${topBasic.rowLine.toFixed(2)} deg, column dx ${topBasic.colLineDx.toFixed(2)}, height/width ${ratio.toFixed(3)} (want 1.6)`);
+      if (Math.abs(topBasic.rowLine) > 0.01 || Math.abs(topBasic.colLineDx) > 0.01 || Math.abs(ratio - 8 / 5) > 0.02) {
+        console.error("FAIL: Top View in Basic should draw an upright grid 5 cells wide and 8 tall");
         exitCode = 1;
       }
     }
@@ -1066,8 +1065,8 @@ try {
     }
     await page.locator('#view-mode-picker [data-value="basic"]').click();
     const basic = await gridShape();
-    if (isTop ? basic.points !== topBasic.points : Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
-      console.error(`FAIL: ${label} back in Basic should draw ${isTop ? "the same slanted grid" : "a square grid"}`);
+    if (Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
+      console.error(`FAIL: ${label} back in Basic should draw a square grid`);
       exitCode = 1;
     }
   }
