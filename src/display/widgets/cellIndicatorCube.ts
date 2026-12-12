@@ -1,20 +1,20 @@
 // @ts-nocheck
 import { LEVEL_MAX, RANK_MAX, FILE_MAX } from '../../gameState/gameState.ts';
-import { PITCH, TILT_DEGREES,
+import { PITCH,
   LIGHT_GREEN, DARK_GREEN, LIGHT_RED, DARK_RED, LIGHT_BLUE, DARK_BLUE,
   GREEN_RED, GREEN_BLUE, RED_BLUE, CELL_HIGHLIGHT } from '../render/constants.ts';
 import { svgEl } from '../render/svg.ts';
 import { TEXT_STYLE, makeHitRect, emitDisplayChange } from './widgetChrome.ts';
 
-// Indicator (and picker) for the focus cell: a small opaque isometric cube
-// (the main cube's projection, scaled down, with checkered faces and no
-// pieces), with a row
-// of clickable numerals along three of its edges:
+// Indicator (and picker) for the focus cell: a small opaque cube with
+// checkered faces and no pieces, drawn as a parallel camera view (see
+// project), with a row of clickable numerals along three of its edges:
 //   - FILE  1..5 along the upper-left edge, lower left to upper right
-//   - RANK  8..1 along the lower-left edge, left to right
+//   - RANK  8..1 along the lower-left edge, upper left to lower right
 //   - LEVEL 5..1 along the right edge, top to bottom
 // Anchored so its left edge sits at anchorX and its bottom at anchorBottomY
-// (the caller passes a point just right of the main cube, at its bottom).
+// (the caller passes the widget column's left edge and the view area's
+// bottom).
 //
 // The indicator cube keeps its own level, rank and file and fires a "level",
 // "rank" or "file" display-change event (see emitDisplayChange) when a
@@ -42,25 +42,64 @@ const HIGHLIGHT_COLORS = {
   LRF: solid(CELL_HIGHLIGHT),
 };
 
-const P = PITCH * 0.33;            // pitch of one cell in the indicator cube
+const P = PITCH * 0.33;            // one cell's world size, before foreshortening
 const NUM_FONT = P * 0.7;
 const NUM_BOX = P * 0.9;           // numeral highlight / hit-target size
 const NUM_GAP = P * 0.65;          // edge to numeral center
+// Ranks are the most foreshortened axis, so their numerals are smaller:
+// the box is the per-rank horizontal step, so neighbors don't overlap.
+const RANK_FONT = P * 0.5;
+const RANK_BOX = P * 0.5;
+const RANK_GAP = P * 0.5;
 const LABEL_FONT = P * 0.55;
 const LABEL_SPACING = 1.5;
 const LABEL_GAP = P * 1.45;        // edge to label center
 const EDGE_WIDTH = 1.5;
 
-const TILT_RAD = TILT_DEGREES * Math.PI / 180;
-const C = Math.cos(TILT_RAD);
-const S = Math.sin(TILT_RAD);
+// The camera: the cube is turned TURN on the table (the rank-1 face TURN
+// from facing the viewer square-on, the file-1 face 90 - TURN), and a
+// parallel camera looks down at it from ELEVATION above horizontal. Rank 1
+// is in front; the rank-1/file-1 corner is nearest, so the top, rank-1 and
+// file-1 faces show. Each axis is foreshortened as a real camera would
+// show it: per cell, files go up and to the right (about 16 degrees,
+// 0.90 P long), ranks up and to the left (about 41 degrees, 0.66 P long)
+// and levels straight up (0.87 P long).
+const ELEVATION = 30 * Math.PI / 180;
+const TURN = 30 * Math.PI / 180;
+const SIN_E = Math.sin(ELEVATION);
+const V_FILE = { x: Math.cos(TURN) * P, y: -Math.sin(TURN) * SIN_E * P };
+const V_RANK = { x: -Math.sin(TURN) * P, y: -Math.cos(TURN) * SIN_E * P };
+const V_LEVEL = { x: 0, y: -Math.cos(ELEVATION) * P };
 
 // Screen point (before anchoring) of continuous cube coordinates, where
 // r, l, f run from 0 to RANK_MAX, LEVEL_MAX, FILE_MAX along the cube's
-// edges — the same projection as the main cube's projectCenter.
-const project = (r, l, f) => ({ x: (f - r) * C * P, y: -(r + f) * S * P - l * P });
+// edges.
+const project = (r, l, f) => ({
+  x: r * V_RANK.x + l * V_LEVEL.x + f * V_FILE.x,
+  y: r * V_RANK.y + l * V_LEVEL.y + f * V_FILE.y,
+});
 
 const offset = (pt, dx, dy) => ({ x: pt.x + dx, y: pt.y + dy });
+
+// The screen direction of the edge from `from` to `to`: its unit vector,
+// its angle in degrees (clockwise from the x axis, as SVG rotates) and
+// its two normals, `left` and `right` of the direction of travel as seen
+// on screen.
+const edgeDir = (from, to) => {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const len = Math.hypot(dx, dy);
+  const u = { x: dx / len, y: dy / len };
+  return { u, angle: Math.atan2(u.y, u.x) * 180 / Math.PI,
+    left: { x: u.y, y: -u.x }, right: { x: -u.y, y: u.x } };
+};
+// Rank's edge, read rank 8 to 1 (down and to the right); its outward
+// normal points down and to the left. File's edge (the top face's back
+// edge), read file 1 to 5; its outward normal points up and to the left.
+const RANK_EDGE = edgeDir(project(RANK_MAX, 0, 0), project(0, 0, 0));
+const FILE_EDGE = edgeDir(project(RANK_MAX, LEVEL_MAX, 0), project(RANK_MAX, LEVEL_MAX, FILE_MAX));
+const RANK_OUT = RANK_EDGE.right;
+const FILE_OUT = FILE_EDGE.left;
+const along = (pt, n, d) => offset(pt, n.x * d, n.y * d);
 
 // The four corners of a rotated label's box, for the indicator cube's bounds.
 const labelCorners = ({ x, y, text, angle }) => {
@@ -79,21 +118,22 @@ const range = (from, to) => {
   return out;
 };
 
-// Each selector's numerals, in drawn order, with each numeral's center:
-// placed out from the midpoint of its cell's span along the edge (so the
-// rank and file numerals each follow the edge's slope).
+// Each selector's numerals, in drawn order, with their size and each
+// numeral's center: placed out from the midpoint of its cell's span along
+// the edge, along the edge's outward normal (level: straight right), so
+// the rank and file numerals each follow the edge's slope.
 const SELECTORS = [
   {
-    field: "level", values: range(LEVEL_MAX, 1),
+    field: "level", values: range(LEVEL_MAX, 1), font: NUM_FONT, box: NUM_BOX,
     center: (v) => offset(project(0, v - 0.5, FILE_MAX), NUM_GAP, 0),
   },
   {
-    field: "rank", values: range(RANK_MAX, 1),
-    center: (v) => offset(project(v - 0.5, 0, 0), 0, NUM_GAP),
+    field: "rank", values: range(RANK_MAX, 1), font: RANK_FONT, box: RANK_BOX,
+    center: (v) => along(project(v - 0.5, 0, 0), RANK_OUT, RANK_GAP),
   },
   {
-    field: "file", values: range(1, FILE_MAX),
-    center: (v) => offset(project(RANK_MAX, LEVEL_MAX, v - 0.5), 0, -NUM_GAP),
+    field: "file", values: range(1, FILE_MAX), font: NUM_FONT, box: NUM_BOX,
+    center: (v) => along(project(RANK_MAX, LEVEL_MAX, v - 0.5), FILE_OUT, NUM_GAP),
   },
 ];
 
@@ -101,10 +141,8 @@ const SELECTORS = [
 // normal, rotated to match the edge (LEVEL: 90 degrees clockwise).
 const LABELS = [
   { text: "LEVEL", angle: 90, ...offset(project(0, LEVEL_MAX / 2, FILE_MAX), LABEL_GAP + P * 0.15, 0) },
-  { text: "RANK", angle: TILT_DEGREES,
-    ...offset(project(RANK_MAX / 2, 0, 0), -S * LABEL_GAP, C * LABEL_GAP) },
-  { text: "FILE", angle: -TILT_DEGREES,
-    ...offset(project(RANK_MAX, LEVEL_MAX, FILE_MAX / 2), -S * LABEL_GAP, -C * LABEL_GAP) },
+  { text: "RANK", angle: RANK_EDGE.angle, ...along(project(RANK_MAX / 2, 0, 0), RANK_OUT, LABEL_GAP) },
+  { text: "FILE", angle: FILE_EDGE.angle, ...along(project(RANK_MAX, LEVEL_MAX, FILE_MAX / 2), FILE_OUT, LABEL_GAP) },
 ];
 
 // One quad per visible cell face: its four corners as (r, l, f), and the
@@ -144,10 +182,10 @@ export const buildCellIndicatorCube = (anchorX, anchorBottomY, { initial, checke
     project(0, 0, FILE_MAX), project(0, 0, 0), project(RANK_MAX, 0, 0),
   ];
   const boundPts = [...cubeCorners];
-  for (const { values: vs, center } of SELECTORS) {
+  for (const { values: vs, center, box } of SELECTORS) {
     for (const v of vs) {
       const c = center(v);
-      boundPts.push(offset(c, -NUM_BOX / 2, -NUM_BOX / 2), offset(c, NUM_BOX / 2, NUM_BOX / 2));
+      boundPts.push(offset(c, -box / 2, -box / 2), offset(c, box / 2, box / 2));
     }
   }
   for (const label of LABELS) boundPts.push(...labelCorners(label));
@@ -197,13 +235,13 @@ export const buildCellIndicatorCube = (anchorX, anchorBottomY, { initial, checke
   }
 
   const numerals = [];
-  for (const { field, values: vs, center } of SELECTORS) {
+  for (const { field, values: vs, center, font, box } of SELECTORS) {
     const group = svgEl("g", { id: `cell-indicator-cube-${field}` });
     for (const v of vs) {
       const c = center(v);
-      const x0 = c.x - NUM_BOX / 2, y0 = c.y - NUM_BOX / 2;
+      const x0 = c.x - box / 2, y0 = c.y - box / 2;
       const highlight = svgEl("rect", {
-        x: x0, y: y0, width: NUM_BOX, height: NUM_BOX, rx: 4, ry: 4,
+        x: x0, y: y0, width: box, height: box, rx: 4, ry: 4,
         fill: "rgba(255,255,255,0.15)",
       });
       group.appendChild(highlight);
@@ -211,12 +249,12 @@ export const buildCellIndicatorCube = (anchorX, anchorBottomY, { initial, checke
         x: c.x, y: c.y,
         "text-anchor": "middle",
         "dominant-baseline": "central",
-        "font-size": NUM_FONT,
+        "font-size": font,
         ...TEXT_STYLE,
       });
       text.textContent = String(v);
       group.appendChild(text);
-      group.appendChild(makeHitRect(x0, y0, NUM_BOX, NUM_BOX, () => {
+      group.appendChild(makeHitRect(x0, y0, box, box, () => {
         if (values[field] === v) return;
         values[field] = v;
         restyle();
