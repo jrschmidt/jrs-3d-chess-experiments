@@ -1,4 +1,4 @@
-// Cell colors shared by the cube and slice views: the checkerboard, the
+// Cell colors shared by the views: the checkerboard, the
 // frame lines, and the four 3-D diagonal sets. Every function here takes
 // (rank, level, file), the argument order the views use throughout.
 
@@ -20,9 +20,7 @@ export const perimeterStroke = (boundaryIndex: number, focus: number | null): st
 export type CheckerVariant = 'light' | 'dark';
 
 // Flat checkerboard colors, chosen by whether the square's level is the
-// focus level. Only the visible portion of each level's floor (see
-// chevronPoints in isoProjection.ts) is ever drawn in the cube; the hidden
-// portion renders nothing.
+// focus level.
 export const CHECKER_COLORS: Readonly<Record<'focus' | 'unfocused', Record<CheckerVariant, string>>> = {
   focus: { light: "#a0a0a0", dark: "#1f1f1f" },
   unfocused: { light: "#808080", dark: "#333333" },
@@ -65,7 +63,7 @@ export const DIAG_COLORS: Readonly<Record<DiagId, string>> = {
 };
 
 // Each cell's diag square is an outline in its DIAG_COLORS color, inset
-// inside the cell, in both the cube and the slice views.
+// inside the cell, in the slice views.
 export const DIAG_SQUARE_MARGIN = 3;       // px gap between a diag square and the cell's outer edge
 export const DIAG_SQUARE_STROKE_WIDTH = 3; // px width of the diag square's outline
 

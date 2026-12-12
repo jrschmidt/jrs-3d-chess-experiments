@@ -68,7 +68,7 @@ try {
     };
   });
   await page.goto(BASE_URL);
-  await page.waitForSelector("#checkers polygon");
+  await page.waitForSelector("#front-slices .checkers polygon");
 
   await page.screenshot({ path: path.join(outDir, "screenshot.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot.png")}`);
@@ -84,6 +84,21 @@ try {
   const shownValue = (field) => page.evaluate((field) =>
     [...document.querySelectorAll(`#cell-indicator-cube-${field} text`)]
       .filter((t) => t.getAttribute("opacity") === "1").map((t) => t.textContent).join(","), field);
+
+  // The app starts in Front View at its initial cell (level 3, rank 1,
+  // file 3; initDisplayStates in src/display/displayState.ts).
+  const startView = await page.evaluate(() => ["front-view", "top-view", "side-view", "not-implemented"]
+    .filter((id) => document.getElementById(id).getAttribute("display") === "inline").join(","));
+  const startCell = [await shownValue("level"), await shownValue("rank"), await shownValue("file")];
+  console.log(`start: view ${startView}; cell ${startCell.join(",")}`);
+  if (startView !== "front-view" || startCell.join(",") !== "3,1,3") {
+    console.error("FAIL: the app should start in Front View at cell 3,1,3");
+    exitCode = 1;
+  }
+  // The checks below start from cell 1,4,1.
+  await pick("level", 1);
+  await pick("rank", 4);
+  await pick("file", 1);
 
   // Representative interaction: click the indicator cube's level 2 and confirm the
   // highlighted LEVEL numeral moves (1 -> 2).
@@ -130,10 +145,13 @@ try {
   await page.screenshot({ path: path.join(outDir, "screenshot-level2.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot-level2.png")}`);
 
-  // The diag-square overlay defaults to on; confirm that, then toggle it off
-  // and back on via the diag-toggle widget's single click target (see
-  // buildDiagToggle in src/display/widgets/diagToggle.ts).
-  const sampleDiagColors = () => page.$$eval("#diag-squares polygon", (els) => {
+  // The diag-square overlay (Front View's, shown at startup) defaults to on;
+  // confirm that, then toggle it off and back on via the diag-toggle
+  // widget's single click target (see buildDiagToggle in
+  // src/display/widgets/diagToggle.ts).
+  const frontDiagDisplay = () => page.evaluate(() => [...new Set([...document.querySelectorAll("#front-slices .diag-squares")]
+    .map((g) => g.getAttribute("display")))].join(","));
+  const sampleDiagColors = () => page.$$eval("#front-slices .diag-squares polygon", (els) => {
     const set = new Set();
     for (const el of els) {
       const stroke = el.getAttribute("stroke");
@@ -143,7 +161,7 @@ try {
   });
 
   const diagToggleTarget = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
-  const diagDisplayBefore = await page.locator("#diag-squares").getAttribute("display");
+  const diagDisplayBefore = await frontDiagDisplay();
   console.log(`diag overlay display (default): ${diagDisplayBefore}`);
   if (diagDisplayBefore !== "inline") {
     console.error("FAIL: diag overlay should default to shown (display=inline)");
@@ -151,7 +169,7 @@ try {
   }
 
   await diagToggleTarget.click();
-  const diagDisplayOff = await page.locator("#diag-squares").getAttribute("display");
+  const diagDisplayOff = await frontDiagDisplay();
   console.log(`diag overlay display (after toggle): ${diagDisplayOff}`);
   if (diagDisplayOff !== "none") {
     console.error("FAIL: clicking the diag toggle did not hide diag squares");
@@ -159,7 +177,7 @@ try {
   }
 
   await diagToggleTarget.click();
-  const diagDisplayAfter = await page.locator("#diag-squares").getAttribute("display");
+  const diagDisplayAfter = await frontDiagDisplay();
   const diagColors = await sampleDiagColors();
   console.log(`diag overlay display (after second toggle): ${diagDisplayAfter}`);
   console.log("diag square colors (hex):", diagColors.join(" | ") || "(none)");
@@ -171,21 +189,20 @@ try {
   await page.screenshot({ path: path.join(outDir, "screenshot-diag-on.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot-diag-on.png")}`);
 
-  // The view-option widget has one click target per row, in order Cube,
-  // Front, Top, Side (see buildViewOption in
-  // src/display/widgets/viewOption.ts). Front, Top and Side
-  // are slice views (one slice of the cube seen straight
+  // The view-option widget has one click target per row, in order Front,
+  // Top, Side (see buildViewOption in src/display/widgets/viewOption.ts).
+  // All three are slice views (one slice of the cube seen straight
   // on — see SLICE_VIEWS in src/display/drawSlice/drawSlice.ts). Picking one
   // should show only that view's group, keep the selected cell but reset
   // the other displayState fields to the view's initial state
   // (initDisplayStates in src/display/displayState.ts; checked through the
-  // cell indicator cube and diag toggle), and move no widget. Its piece icons must be the same size as
-  // the cube's, and the diag toggle must show its own overlay in the cube
-  // overlay's colors.
+  // cell indicator cube and diag toggle), and move no widget. Its piece
+  // icons must be the same size as the other views', and the diag toggle
+  // must show its own overlay in the same colors as Front's at startup.
   const viewRows = page.locator('#view-option rect[style*="cursor: pointer"]');
   const diagButton = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
   const sceneDisplay = () => page.evaluate(() => Object.fromEntries(
-    ["cube", "front-view", "side-view", "top-view", "not-implemented"].map((id) =>
+    ["front-view", "side-view", "top-view", "not-implemented"].map((id) =>
       [id, document.getElementById(id).getAttribute("display")])));
   const showsOnly = (display, id) =>
     Object.entries(display).every(([k, v]) => v === (k === id ? "inline" : "none"));
@@ -344,7 +361,10 @@ try {
       exitCode = 1;
     }
   };
-  const CUBE_INIT = { view: "cube-view", perspective: "all", level: 1, rank: 4, file: 1, show3dDiagonals: true };
+  const FRONT_INIT = { view: "front-white", perspective: "white", level: 3, rank: 1, file: 3, show3dDiagonals: true };
+  // Every piece on the board, counted in Front View's exploded row (its 8
+  // slabs hold every cell); Top's and Side's exploded rows must match it.
+  let totalPieces = null;
 
   // The cell display (top right) shows the focus cell (level, rank, file):
   // coordinates, the piece's color, letter (colored like the piece) and
@@ -377,12 +397,12 @@ try {
   await checkCell("rank/file before", { coords: "2, 4, 1", values: "2,4,1", ...EMPTY_CELL, diag: "#b300b3" });
 
   // The indicator cube's RANK and FILE numerals change only their own displayState
-  // field. At this point the cube is at level 2 with diagonals on.
+  // field. At this point the cell is at level 2 with diagonals on.
   await pick("rank", 5);
   await pick("file", 2);
-  await checkState("rank 5, file 2", { ...CUBE_INIT, level: 2, show3dDiagonals: true, rank: 5, file: 2 });
+  await checkState("rank 5, file 2", { ...FRONT_INIT, level: 2, show3dDiagonals: true, rank: 5, file: 2 });
   await pick("file", 1);
-  await checkState("file 1", { ...CUBE_INIT, level: 2, show3dDiagonals: true, rank: 5, file: 1 });
+  await checkState("file 1", { ...FRONT_INIT, level: 2, show3dDiagonals: true, rank: 5, file: 1 });
   await pick("rank", 8);
   await checkCell("black Triton at 2,8,1", {
     coords: "2, 8, 1", empty: false, color: "BLACK", letter: "T #000000", name: "Triton", icon: true,
@@ -420,20 +440,20 @@ try {
   }
 
   // The separator line, styled like the widget outlines, runs between the
-  // cube and the widget column (the slice grids are checked in their views).
+  // views and the widget column (the slice grids are checked in their views).
   const separatorInfo = () => page.evaluate(() => {
     const s = document.getElementById("widget-separator");
     const r = s.getBoundingClientRect();
     return { x: (r.left + r.right) / 2, top: r.top, bottom: r.bottom,
       stroke: s.getAttribute("stroke"), width: s.getAttribute("stroke-width"),
-      cubeRight: document.getElementById("cube").getBoundingClientRect().right };
+      viewsRight: Math.max(...["front-view", "top-view", "side-view"].map((id) => document.getElementById(id).getBoundingClientRect().right)) };
   });
   const separator = await separatorInfo();
   console.log(`separator: ${JSON.stringify(separator)}; widget column left ${column.left.toFixed(1)}`);
   if (separator.stroke !== "rgba(255,255,255,0.25)" || separator.width !== "1"
-      || !(separator.x > separator.cubeRight) || !(separator.x < column.left)
+      || !(separator.x > separator.viewsRight) || !(separator.x < column.left)
       || !(separator.bottom - separator.top > 500)) {
-    console.error("FAIL: separator should be a full-height panel-outline line between the cube and the widget column");
+    console.error("FAIL: separator should be a full-height panel-outline line between the views and the widget column");
     exitCode = 1;
   }
 
@@ -455,9 +475,8 @@ try {
   // The view mode picker sits just left of the diag toggle, centered on the
   // same height, captioned "View Mode", offering Basic, Iso and Iso-X with
   // Basic selected. Picking Iso highlights it
-  // without changing the view shown or moving any widget (Iso draws the
-  // same as Basic for now) and keeps it across view changes; picking Basic
-  // puts it back.
+  // without changing the view shown or moving any widget, and keeps it
+  // across view changes; picking Basic puts it back.
   const modeInfo = () => page.evaluate(() => {
     const g = document.getElementById("view-mode-picker");
     const r = g.getBoundingClientRect();
@@ -480,23 +499,23 @@ try {
   const modeBoxesBefore = await widgetBoxes();
   await page.locator('#view-mode-picker [data-value="iso"]').click();
   const isoSelected = (await modeInfo()).selected;
-  const isoShowsCube = showsOnly(await sceneDisplay(), "cube");
+  const isoShowsFront = showsOnly(await sceneDisplay(), "front-view");
   const isoBoxes = await widgetBoxes();
-  console.log(`view mode iso: selected ${isoSelected}; cube shown ${isoShowsCube}; widgets unmoved ${isoBoxes === modeBoxesBefore}`);
-  if (isoSelected !== "Iso" || !isoShowsCube || isoBoxes !== modeBoxesBefore) {
-    console.error("FAIL: picking Iso should highlight it, keep the cube view shown and move no widget");
+  console.log(`view mode iso: selected ${isoSelected}; front shown ${isoShowsFront}; widgets unmoved ${isoBoxes === modeBoxesBefore}`);
+  if (isoSelected !== "Iso" || !isoShowsFront || isoBoxes !== modeBoxesBefore) {
+    console.error("FAIL: picking Iso should highlight it, keep Front View shown and move no widget");
     exitCode = 1;
   }
   await page.screenshot({ path: path.join(outDir, "screenshot-view-mode-iso.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot-view-mode-iso.png")}`);
   // The view mode carries over on a view change (see changeView): still
-  // Iso in Front View and back in Cube View.
+  // Iso in Top View and back in Front View.
   await viewRows.nth(1).click();
-  const modeInFront = (await modeInfo()).selected;
+  const modeInTop = (await modeInfo()).selected;
   await viewRows.nth(0).click();
-  const modeBackInCube = (await modeInfo()).selected;
-  console.log(`view mode after view changes: front ${modeInFront}, cube ${modeBackInCube}`);
-  if (modeInFront !== "Iso" || modeBackInCube !== "Iso") {
+  const modeBackInFront = (await modeInfo()).selected;
+  console.log(`view mode after view changes: top ${modeInTop}, front ${modeBackInFront}`);
+  if (modeInTop !== "Iso" || modeBackInFront !== "Iso") {
     console.error("FAIL: the view mode should stay Iso across view changes");
     exitCode = 1;
   }
@@ -507,8 +526,8 @@ try {
   }
   // The cell picked above (the black Triton at 2,8,1) carries into every
   // view; it differs from each view's preset cell (front 3,1,3, top 5,4,3,
-  // side 3,4,1, cube 1,4,1), so a reset would show. Diagonals are on going
-  // into Front, and carry over (stay on) through every view. Piece counts are for the carried
+  // side 3,4,1), so a reset would show. Diagonals are on in Front, and
+  // carry over (stay on) through every view. Piece counts are for the carried
   // planes: rank 8, level 2, file 1.
   const CARRIED = { level: 2, rank: 8, file: 1 };
   // `clickAt` is a grid square (col, row; 1,1 at the bottom left) and the
@@ -518,25 +537,24 @@ try {
   // Side's must match it.
   let frontFlatCell = null;
   const SLICE_CHECKS = [
-    { row: 1, label: "Front View", prefix: "front", cells: 25, pieces: 25, field: "rank", cols: 5,
+    { row: 0, label: "Front View", prefix: "front", cells: 25, pieces: 25, field: "rank", cols: 5,
       clickAt: { col: 4, row: 3, cell: { level: 3, rank: 8, file: 4 } }, carriedAt: { col: 1, row: 2 },
       expected: { view: "front-white", perspective: "white", ...CARRIED, show3dDiagonals: true } },
-    { row: 2, label: "Top View", prefix: "top", cells: 40, pieces: 20, field: "level", cols: 5,
+    { row: 1, label: "Top View", prefix: "top", cells: 40, pieces: 20, field: "level", cols: 5,
       clickAt: { col: 2, row: 7, cell: { level: 2, rank: 7, file: 2 } }, carriedAt: { col: 1, row: 8 },
       expected: { view: "top-view", perspective: "all", ...CARRIED, show3dDiagonals: true } },
-    { row: 3, label: "Side View", prefix: "side", cells: 40, pieces: 20, field: "file", cols: 8,
+    { row: 2, label: "Side View", prefix: "side", cells: 40, pieces: 20, field: "file", cols: 8,
       clickAt: { col: 3, row: 4, cell: { level: 4, rank: 6, file: 1 } }, carriedAt: { col: 1, row: 2 },
       expected: { view: "side-white", perspective: "white", ...CARRIED, show3dDiagonals: true } },
   ];
   // The view titles currently shown, and where the shown one sits relative
-  // to the top of its view's drawing (the slice grid, or the cube).
+  // to the top of its view's slice grid.
   const shownTitles = () => page.evaluate(() => {
-    const titles = ["cube-title", "front-title", "top-title", "side-title"]
+    const titles = ["front-title", "top-title", "side-title"]
       .map((id) => document.getElementById(id))
       .filter((el) => el.getBoundingClientRect().width > 0);
     const t = titles[0];
-    const gridTop = t && (t.id === "cube-title" ? document.getElementById("cube").getBoundingClientRect().top
-      : unionBox(`#${t.id.replace("-title", "-slices")} .checkers`).top);
+    const gridTop = t && unionBox(`#${t.id.replace("-title", "-slices")} .checkers`).top;
     return { shown: titles.map((el) => el.textContent),
       bottom: t?.getBoundingClientRect().bottom, gridTop };
   });
@@ -550,7 +568,6 @@ try {
     await page.mouse.click(center.x, center.y);
   };
 
-  const cubeIconSize = await iconSize("#cube > g[transform]");
   let flatIconSize = null;
   const boxesBefore = await widgetBoxes();
   for (const { row, label, prefix, cells, pieces, field, cols, clickAt, carriedAt, expected } of SLICE_CHECKS) {
@@ -582,24 +599,18 @@ try {
     }), prefix);
     const size = await iconSize(`#${prefix}-slices .pieces > g`);
     flatIconSize ??= size;
-    console.log(`${prefix}: ${counts.cells} cells, ${counts.pieces} pieces; icon size cube ${cubeIconSize}, ${prefix} ${size}; widgets unmoved: ${boxes === boxesBefore}`);
+    console.log(`${prefix}: ${counts.cells} cells, ${counts.pieces} pieces; icon size ${size}; widgets unmoved: ${boxes === boxesBefore}`);
     if (counts.cells !== cells || counts.pieces !== pieces) {
       console.error(`FAIL: ${label} should show ${cells} cells and ${pieces} pieces`);
       exitCode = 1;
     }
-    // The flat views' icons all match, and the cube's are no larger.
+    // The flat views' icons all match.
     const isTop = prefix === "top";
     if (size !== flatIconSize) {
       console.error(`FAIL: ${label} icons are not the same size as the other flat views' icons`);
       exitCode = 1;
     }
     if (prefix === "front") {
-      const ratio = parseFloat(cubeIconSize) / parseFloat(size);
-      console.log(`cube/flat icon size ratio: ${ratio.toFixed(3)}`);
-      if (ratio > 1.001) {
-        console.error("FAIL: cube icons should be no larger than the flat views' icons");
-        exitCode = 1;
-      }
       await checkCell("front: black Triton at 2,8,1, carried", {
         coords: "2, 8, 1", values: "2,8,1", empty: false, color: "BLACK", letter: "T #000000", name: "Triton", icon: true, diag: "#b300b3",
       });
@@ -656,7 +667,7 @@ try {
     if (diagOn.display !== "inline" || diagOff.display !== "none" || diagBack.display !== "inline"
         || diagOn.count !== cells
         || JSON.stringify([...diagOn.colors].sort()) !== JSON.stringify([...diagColors].sort())) {
-      console.error(`FAIL: ${label} should show its carried-over diag squares in the cube's colors, and the toggle should hide and re-show them`);
+      console.error(`FAIL: ${label} should show its carried-over diag squares in Front's colors, and the toggle should hide and re-show them`);
       exitCode = 1;
     }
 
@@ -791,12 +802,11 @@ try {
       // flat slice have halos (#<prefix>-halo-slab, #<prefix>-halo-flat).
       // The subtitle is above everything, the plane picker right of the row
       // and left of the separator (Side: left of the row, the flat slice
-      // left of the separator). Pieces: the cube's, plus the selected
+      // left of the separator). Pieces: every piece, plus the selected
       // plane's again in the flat slice. Clicking a square in another
       // plane's slice selects only that plane; in the selected slice or the
       // flat slice it selects the cell. Iso-X animates (see
       // checkIsoXAnimation).
-      const totalPieces = await page.evaluate(() => document.querySelectorAll("#cube > g[transform]").length);
       const sepX = (await separatorInfo()).x;
       const topInfo = () => page.evaluate(({ prefix, cornerIndex }) => {
         const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
@@ -864,7 +874,7 @@ try {
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
       };
-      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
+      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
         console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, 20 degrees clockwise from vertical"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker ${isTop ? "right" : "left"}`);
         exitCode = 1;
@@ -910,7 +920,7 @@ try {
       // (squares 200..224), the selected rank is also drawn flat: a square
       // grid in the lower left corner, left-aligned with the row and below
       // every slice it shares x with, with that rank's pieces (so the view
-      // draws the cube's pieces plus the selected rank's again); clicking it
+      // draws every piece plus the selected rank's again); clicking it
       // selects a cell. Each row slice is a slab one cell thick: 10 edge
       // polygons (5 top, 5 left) per slice in #front-edges, only exploded,
       // reaching up and left of its face but not into the previous slice; the
@@ -983,7 +993,6 @@ try {
           cell: Math.hypot(pts[0][1][0] - pts[0][0][0], pts[0][1][1] - pts[0][0][1]),
         };
       });
-      const totalPieces = await page.evaluate(() => document.querySelectorAll("#cube > g[transform]").length);
       const checkExploded = async (selectedRank, name) => {
         const x = await exploded();
         const widths = x.slices.map((sl) => sl.maxX - sl.minX);
@@ -994,7 +1003,8 @@ try {
         // close.
         const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 20) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
         const equal = widths.every((w) => Math.abs(w - widths[0]) < 0.5);
-        console.log(`front iso (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (cube ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
+        totalPieces ??= x.slicePieces.reduce((a, b) => a + b, 0);
+        console.log(`front iso (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (all ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
         const rankPieces = x.slicePieces[selIdx];
         if (x.squares !== 225 || x.slices.length !== 8 || !equal || !ordered
             || Math.abs(axisDeg - 20) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
@@ -1089,23 +1099,18 @@ try {
     }
   }
 
+  // Back to Front View from Side: the cell and diagonals carry over.
   await viewRows.nth(0).click();
-  const displayCube = await sceneDisplay();
-  console.log(`display after re-selecting cube: ${JSON.stringify(displayCube)}`);
-  if (!showsOnly(displayCube, "cube")) {
-    console.error("FAIL: re-selecting Cube View did not restore the cube");
+  const displayFront = await sceneDisplay();
+  console.log(`display after re-selecting front: ${JSON.stringify(displayFront)}`);
+  if (!showsOnly(displayFront, "front-view")) {
+    console.error("FAIL: re-selecting Front View did not show it");
     exitCode = 1;
   }
-  await checkState("cube after switching", { ...CUBE_INIT, ...CARRIED, show3dDiagonals: true });
-  const cubeTitle = await shownTitles();
-  console.log(`cube: titles shown ${JSON.stringify(cubeTitle.shown)}; title bottom ${cubeTitle.bottom?.toFixed(1)}, cube top ${cubeTitle.gridTop?.toFixed(1)}`);
-  if (JSON.stringify(cubeTitle.shown) !== JSON.stringify(["Cube View"]) || !(cubeTitle.bottom <= cubeTitle.gridTop)) {
-    console.error("FAIL: Cube View should show only its title, above the cube");
-    exitCode = 1;
-  }
-  const diagDisplayCube = await page.locator("#diag-squares").getAttribute("display");
-  if (diagDisplayCube !== "inline") {
-    console.error("FAIL: diag overlay should stay shown after switching to cube-view");
+  await checkState("front after switching back", { ...FRONT_INIT, ...CARRIED, show3dDiagonals: true });
+  const frontTitle = await shownTitles();
+  if (JSON.stringify(frontTitle.shown) !== JSON.stringify(["Front View"]) || (await frontDiagDisplay()) !== "inline") {
+    console.error("FAIL: back in Front View, only its title and its diag overlay should show");
     exitCode = 1;
   }
 

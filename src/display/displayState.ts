@@ -30,24 +30,13 @@ export interface DisplayState {
 
 // Initial display state for each view, added one view at a time. Every
 // entry is a complete DisplayState; views without one yet are just absent.
-// 'cube-view' is required, since it's the state displayState starts in.
+// 'front-white' is required, since it's the state displayState starts in.
 // The selected cell (level, rank, file), show3dDiagonals and viewMode carry
-// over on a view change (see changeView), so only cube-view's are used, at
-// startup.
+// over on a view change (see changeView), so only front-white's are used,
+// at startup.
 const initDisplayStates: Readonly<
-  { 'cube-view': DisplayState } & Partial<Record<ViewName, DisplayState>>
+  { 'front-white': DisplayState } & Partial<Record<ViewName, DisplayState>>
 > = {
-
-  'cube-view': {
-    view: 'cube-view',
-    perspective: 'all',
-    level: 1,
-    rank: 4,
-    file: 1,
-    show3dDiagonals: true,
-    viewMode: 'basic',
-    cellVisibility: 'all',
-  },
 
   'front-white': {
     view: 'front-white',
@@ -97,9 +86,9 @@ export const setDisplayState = (state: DisplayState): void => {
 // A copy of the whole state, so callers can't modify displayState itself.
 export const getDisplayState = (): DisplayState => ({ ...displayState });
 
-// Can be called again later to reset to the initial (cube-view) values.
+// Can be called again later to reset to the initial (front-white) values.
 export const setInitDisplayState = (): void => {
-  setDisplayState(initDisplayStates['cube-view']);
+  setDisplayState(initDisplayStates['front-white']);
 };
 
 // Switches to `view`. If that view has an initial display state, every

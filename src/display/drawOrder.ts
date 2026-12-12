@@ -11,10 +11,9 @@ type Axis = 'level' | 'rank' | 'file';
 type Dir = 'asc' | 'desc';
 type Ordering = [[Axis, Dir], [Axis, Dir], [Axis, Dir]];
 
-export type ViewName = 'cube-view' | 'front-white' | 'front-black' | 'side-white' | 'side-black' | 'top-view';
+export type ViewName = 'front-white' | 'front-black' | 'side-white' | 'side-black' | 'top-view';
 
 export const ORDERINGS: Record<ViewName, Ordering> = {
-  'cube-view': [['rank', 'desc'], ['file', 'desc'], ['level', 'asc']],
   'front-white': [['rank', 'desc'], ['file', 'desc'], ['level', 'asc']],
   'front-black': [['rank', 'asc'], ['file', 'desc'], ['level', 'asc']],
   'side-white': [['file', 'desc'], ['rank', 'desc'], ['level', 'asc']],

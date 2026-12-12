@@ -51,8 +51,10 @@ CWD. It:
 
 1. Starts `node_modules/.bin/vite --port 8123 --strictPort` at the repo root
    and polls until `http://localhost:8123/` responds.
-2. Launches headless Chromium, waits for `#checkers polygon`, and
-   screenshots to `<outDir>/screenshot.png`.
+2. Launches headless Chromium, waits for `#front-slices .checkers polygon`, and
+   screenshots to `<outDir>/screenshot.png`. Confirms the app starts in
+   Front View (`#front-view` shown) at cell 3,1,3, then picks cell 1,4,1 in
+   the cell indicator cube, where the checks below start.
 3. Clicks level 2 in the cell indicator cube (`#cell-indicator-cube`, bottom right) and
    confirms the highlighted LEVEL numeral moves (`1 -> 2`). Confirms the
    indicator cube's highlight counts at cells 2,4,1, then 5,4,1 (picks level
@@ -62,7 +64,7 @@ CWD. It:
    on two of them in `#999933` (level+rank), `#339999` (level+file) or
    `#993399` (rank+file), and the selected cell, when on the surface, in
    `#ff8000`; screenshots `screenshot-level2.png`.
-4. Confirms the diagonal overlay (`#diag-squares`) starts shown (diagonals
+4. Confirms Front View's diagonal overlay (`#front-slices .diag-squares`) starts shown (diagonals
    default to ON), clicks the diag toggle to hide it and again to re-show it,
    and prints its distinct stroke colors;
    screenshots `screenshot-diag-on.png`.
@@ -81,12 +83,12 @@ CWD. It:
    Iso-X with Basic selected, and that clicking Iso
    (`[data-value="iso"]`) highlights it without changing the view or moving
    a widget (screenshot `screenshot-view-mode-iso.png`), that Iso stays
-   selected after switching to Front View and back to Cube View (the view
+   selected after switching to Top View and back to Front View (the view
    mode carries over on a view change), then clicks Basic
    to put it back; and that the
    separator line (`#widget-separator`, panel-outline stroke
    `rgba(255,255,255,0.25)`, width 1) runs the page's height between the
-   cube and the widget column.
+   views and the widget column.
 6. For each slice view (Front, Top, Side, in that order):
    clicks the view in the view-option widget, carrying in the cell picked in
    step 5 (the black Triton at 2,8,1, with diagonals on). Confirms only its
@@ -95,8 +97,7 @@ CWD. It:
    carried plane (Front rank 8: 25/25, Top level 2:
    40/20, Side file 1: 40/20), and that its icons match the other flat
    views' size, and that its grid and plane picker are left
-   of the separator line. In Front it also checks that the cube's
-   icons are no larger than that, and that the cell display
+   of the separator line. In Front it also checks that the cell display
    still shows the Triton at 2,8,1 and its diag color (diagonals carry
    over). Confirms the cell indicator cube still highlights 2/8/1 and the diag
    toggle is still ON (the cell and the diagonals carry over; the other
@@ -108,7 +109,7 @@ CWD. It:
    returns; in Front it also picks rank 3 (an empty rank), confirming no
    pieces are drawn (screenshots `screenshot-front-rank3.png`). Then confirms
    the view's `.diag-squares` group is already shown, one square per cell
-   in the cube overlay's colors (screenshots `screenshot-<view>-diag-on.png`),
+   in the same colors as Front's overlay at startup (screenshots `screenshot-<view>-diag-on.png`),
    then toggles the diagonals off (hidden) and back on (shown). Then clicks one square
    in the view (Front 4,3 → cell 3,8,4; Top 2,7 → 2,7,2; Side 3,4 →
    4,6,1), confirming the cell indicator cube and cell display show that cell,
@@ -143,7 +144,8 @@ CWD. It:
    halo (`#<view>-halo-slab`) and the flat slice has one
    (`#<view>-halo-flat`); the flat slice is clear of every slice; subtitle above everything, plane picker right of the row (Side: left of the row, the flat slice left of the separator)
    and left of the separator; the flat slice's cells are the same size as
-   Front's (56 units); pieces are the cube's plus the flat slice's
+   Front's (56 units); pieces are every piece on the board (counted in
+   Front's exploded row) plus the flat slice's
    (screenshots `screenshot-<top|side>-iso.png`). Clicking a square in
    plane 5's slice selects only plane 5 (the halo moves there); clicking
    the view's `clickAt` square in it selects that cell in plane 5 (Top
@@ -172,7 +174,7 @@ CWD. It:
    untilted grid at 80% of Basic size (56 units per cell, `FLAT_SCALE`), left-aligned with the first
    slab's back edge, below every slice it shares x
    with, holding the same pieces as the selected slice (so the view draws the
-   cube's pieces plus that rank's). It clicks the
+   board's pieces plus that rank's). It clicks the
    middle square of rank 5's (small) slice and confirms only the rank
    changed (2,5,1) and the halo moved to rank 5's slice, then clicks the
    same square again (now in the haloed slice) and confirms 3,5,3 is
@@ -192,10 +194,9 @@ CWD. It:
    Then picks Iso and confirms it stays static and fully exploded for 1500
    ms (`data-iso-x-phase` `static`), that Iso-X restarts at the block, and
    returns to Iso. Then picks Basic and confirms the grid is square
-   again. Finally clicks "Cube
-   View" and confirms only `#cube` is shown, the cell is still 2,8,1, the
-   diagonals are still on, and only `#cube-title` ("Cube View") is shown, above
-   the cube.
+   again. Finally clicks "Front View" again and confirms only `#front-view`
+   is shown, the cell is still 2,8,1, the diagonals are still on, and only
+   `#front-title` ("Front View") is shown.
    `#not-implemented` (front-black, side-black) can't be reached from the
    view widget, so it's only checked to be hidden.
 7. Prints any browser console/page errors and exits non-zero if there were
@@ -209,6 +210,7 @@ elsewhere.
 Sample output from a real run:
 
 ```
+start: view front-view; cell 3,1,3
 focus level: 1 -> 2
 indicator cube highlights at 2,4,1: L 4, R 4, F 39, LR 0, LF 8, RF 5, LRF 1
 indicator cube highlights at 5,4,1: L 32, R 0, F 32, LR 4, LF 15, RF 4, LRF 2
@@ -221,15 +223,14 @@ rank 5, file 2: widgets level 2, rank 5, file 2, diag ON
 file 1: widgets level 2, rank 5, file 1, diag ON
 cell display (black Triton at 2,8,1): {"coords":"2, 8, 1",...,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,...}
 widget column: centers cell display 1180.2, row 1180.2, indicator cube 1180.1; diag toggle center y 500.2 (page 500); overlaps []
-separator: {"x":982.8,"top":101.1,"bottom":898.9,"stroke":"rgba(255,255,255,0.25)","width":"1","cubeRight":960.3}; widget column left 1005.3
+separator: {"x":982.8,"top":101.1,"bottom":898.9,"stroke":"rgba(255,255,255,0.25)","width":"1","viewsRight":772.1}; widget column left 1005.3
 view option: gap to view mode picker 15.0, center y 500.0 (diag toggle 500.2)
 view mode picker: {"caption":"View Mode","options":"Basic,Iso,Iso-X","selected":"Basic","gap":15.0,"centerY":500.0,"diagCenterY":500.2}
-view mode iso: selected Iso; cube shown true; widgets unmoved true
-view mode after view changes: front Iso, cube Iso
-front: display {"cube":"none","front-view":"inline","side-view":"none","top-view":"none","not-implemented":"none"}
+view mode iso: selected Iso; front shown true; widgets unmoved true
+view mode after view changes: top Iso, front Iso
+front: display {"front-view":"inline","side-view":"none","top-view":"none","not-implemented":"none"}
 front: separator x 982.8, grid/plane picker right 772.1
-front: 25 cells, 25 pieces; icon size cube 41.6x41.6, front 41.6x41.6; widgets unmoved: true
-cube/flat icon size ratio: 1.000
+front: 25 cells, 25 pieces; icon size 41.6x41.6; widgets unmoved: true
 cell display (front: black Triton at 2,8,1, carried): {"coords":"2, 8, 1",...,"name":"Triton","icon":true,"diag":null}
 front after switching: widgets level 2, rank 8, file 1, diag OFF
 front plane (rank): fill #808080 -> #333333 -> #808080; pieces 25 -> 25 (rank 3: 0) -> 25
@@ -237,7 +238,7 @@ front diag overlay: none -> inline; 25 squares; colors #b34100 | #178217 | #b300
 front iso: row line -20.00 deg (want -20), column line dx 0.00; subtitle bottom 238.6, grid top 248.6; grid right 678.7, picker left 712.4; 25 pieces
 front iso after clicking square 4,3: widgets level 3, rank 8, file 4, diag ON
 front iso after clicking the carried cell: widgets level 2, rank 8, file 1, diag ON
-front iso-x (rank 8 selected): 225 squares in 8 slices; widths 73.4 73.4 73.4 73.4 73.4 73.4 73.4 73.4 (equal true); separate true; axis 20.00 deg; slice tilts ok true; 125 pieces (cube 100); subtitle bottom 296.7 vs top 312.4; slices right 877.7, picker 900.2..959.8, separator 982.8
+front iso-x (rank 8 selected): 225 squares in 8 slices; widths 73.4 73.4 73.4 73.4 73.4 73.4 73.4 73.4 (equal true); separate true; axis 20.00 deg; slice tilts ok true; 125 pieces (all 100); subtitle bottom 296.7 vs top 312.4; slices right 877.7, picker 900.2..959.8, separator 982.8
 front iso-x (rank 8 selected) slabs: 80 edge polygons; clear of each other true
 front iso-x (rank 8 selected) halo: margins 7.81 7.81 7.81 7.81 (cell 15.61)
 front iso-x (rank 8 selected) flat halo: margins 7.81 7.81 7.81 7.81
@@ -249,8 +250,8 @@ front iso-x after clicking the flat slice's square 4,2: widgets level 2, rank 5,
 front back in iso, carried cell restored: widgets level 2, rank 8, file 1, diag ON
 top: ... (40 cells, 20 pieces; level 2)
 side: ... (40 cells, 20 pieces; file 1)
-display after re-selecting cube: {"cube":"inline",...}
-cube after switching: widgets level 2, rank 8, file 1, diag OFF
+display after re-selecting front: {"front-view":"inline",...}
+front after switching back: widgets level 2, rank 8, file 1, diag ON
 no console errors
 ```
 
@@ -282,9 +283,9 @@ No test suite exists in this repo.
     per numeral, in drawn order (level 5..1, rank 8..1, file 1..5). The
     selected numeral's `<text>` has `opacity="1"`, the others `0.6`.
   - `#diag-toggle`: a single match.
-  - `#view-option`: one per row, in order Cube, Front, Top, Side.
+  - `#view-option`: one per row, in order Front, Top, Side.
 - **The view groups are toggled via `display`.** The SVG's view groups
-  (`#cube`, `#front-view`, `#top-view`, `#side-view`, `#not-implemented`)
+  (`#front-view`, `#top-view`, `#side-view`, `#not-implemented`)
   are shown and hidden through their `display` attribute; there's no
   on-page view label or displayState readout.
 - **Spawn the vite binary directly, not `npx vite`/`npm run dev`.** The

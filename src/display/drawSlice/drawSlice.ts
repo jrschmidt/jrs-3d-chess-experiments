@@ -14,7 +14,7 @@ import {
 
 // Slice views: one slice of the cube seen straight on, as a flat cols x rows
 // grid of PITCH-sized squares, column 1 at the left and row 1 at the bottom.
-// They use the cube's scale and viewBox, so piece icons are the same size on
+// They share one scale and viewBox, so piece icons are the same size on
 // screen and no widget moves. Each shows the plane `plane(state)` picks from
 // the display state (falling back to the plane its view starts on when that
 // field is null), and maps a grid square (col, row) of that plane to its
@@ -306,7 +306,7 @@ const forEachSliceSquare = (config, fn) => {
   }
 };
 
-// Builds one slice view, centered on the cube's bbox (pass it before the
+// Builds one slice view, centered on the view area's bbox (pass it before the
 // widgets are merged in), which it fits inside, so it doesn't extend the
 // bbox. layout places the slices for the view mode (one, or exploded, all
 // of them); refresh colors the squares, draws the pieces, highlights the
@@ -805,7 +805,7 @@ const buildSliceView = (config, bbox, state) => {
   return { el, refresh };
 };
 
-// Builds every slice view (see SLICE_VIEWS), centered on the cube's bbox,
+// Builds every slice view (see SLICE_VIEWS), centered on the view area's bbox,
 // for the starting display state. Returns a ViewController per view name.
 // Views not listed (front-black, side-black) aren't drawn; the scene shows
 // its "not implemented" placeholder for them.

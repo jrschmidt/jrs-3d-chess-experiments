@@ -1,7 +1,7 @@
 import type { DisplayState } from './displayState.ts';
 
-// What each view's build function (buildCubeView in drawCube/drawCube.ts,
-// buildSliceViews in drawSlice/drawSlice.ts) returns to the scene
+// What each view's build function (buildSliceViews in drawSlice/drawSlice.ts)
+// returns to the scene
 // controller (scene.ts). The view keeps its own elements private; the scene
 // only appends `el`, shows or hides it, and calls `refresh` after every
 // display-state change.

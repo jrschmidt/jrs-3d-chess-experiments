@@ -402,8 +402,7 @@ export const PIECE_ICONS = {
 } as const;
 
 // Draws the icon for a (type, color) piece (e.g. "K"/"black" -> PIECE_ICONS
-// key "kb") centered on `center`, inside `parent`. Used by the cube and the
-// slice views.
+// key "kb") centered on `center`, inside `parent`. Used by the slice views.
 export const renderPieceIcon = (type: string, color: string, center: Point, parent: Element): SVGGElement => {
   const iconKey = `${type.toLowerCase()}${color[0]}` as keyof typeof PIECE_ICONS;
   const g = svgEl("g", { transform: `translate(${center.x.toFixed(2)}, ${center.y.toFixed(2)})` });
