@@ -203,12 +203,12 @@ try {
   const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
   // Iso-X: Front View and Top View animate in a loop (data-iso-x-phase
   // and data-iso-x-explode on #<prefix>-view): hold the solid block (800 ms;
-  // explode 0, each slab's face one cell along the axis from the one
+  // explode 0, each slab's face one cell along the depth from the one
   // behind it), expand easing in and out (1200 ms), hold fully exploded
   // (5000 ms; exactly Iso's row), contract (300 ms), then again. Each
   // slab's group is moved by a translate, keeping the row centered on
-  // Iso's; partway, neighboring faces are cell + f * (full - cell)
-  // apart. The selected rank's halo (#<prefix>-halo-slab) fades in at the
+  // Iso's; partway, the vector between neighboring faces is
+  // block + f * (iso - block). The selected rank's halo (#<prefix>-halo-slab) fades in at the
   // end of the expansion and out over the contraction; the flat
   // slice's halo always shows. The title, plane picker and flat slice
   // never move. Iso doesn't animate, and returning to Iso-X restarts at
@@ -260,7 +260,8 @@ try {
       { prefix, ph }, { timeout, polling: 10 });
     at[ph] = Date.now() - tClick;
   };
-  const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
+  const steps = (r) => r.faces.slice(1).map((q, i) => ({ x: q.x - r.faces[i].x, y: q.y - r.faces[i].y }));
+  const spacing = (r) => steps(r).map((v) => Math.hypot(v.x, v.y));
   const shot = async (name) => {
     await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-isox-${name}.png`) });
     console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-isox-${name}.png`)}`);
@@ -284,7 +285,12 @@ try {
   const checks = {
     block: block.phase === "block" && block.f === 0 && sBlock.every((d) => near(d, block.cell, 0.5)),
     midway: mid.phase === "expand" && mid.f > 0 && mid.f < 1
-      && sMid.every((d, i) => near(d, block.cell + mid.f * (full[i] - block.cell), 0.5)),
+      // Each neighbor-to-neighbor vector partway from the block's to Iso's
+      // (they needn't be parallel: Side's block is along the depth).
+      && steps(mid).every((v, i) => {
+        const b = steps(block)[i], e = steps(isoRow)[i];
+        return near(v.x, b.x + mid.f * (e.x - b.x), 0.5) && near(v.y, b.y + mid.f * (e.y - b.y), 0.5);
+      }),
     expanded: expanded.phase === "expanded" && expanded.f === 1
       && expanded.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05)),
     againBlock: again.f === 0 && spacing(again).every((d) => near(d, block.cell, 0.5)),
@@ -776,15 +782,16 @@ try {
       // first) and then the selected plane flat (a 6th group, `data-flat`),
       // each slab with 13 edge polygons. Top: slanted slabs stacked top to
       // bottom, left-aligned (5 rank-1 faces, 8 file-1 faces); the flat
-      // slice in the lower left, upright, 5 wide and 8 tall. Side: as in
-      // the cube, files 5..1 from the upper right down to the lower left,
-      // each next slab lower and to the left (8 top faces, 5 rank-1 faces);
-      // the flat slice below the row on the right, right-aligned with it, 8
-      // wide and 5 tall. Either way the flat slice's top left square is
+      // slice in the lower left, upright, 5 wide and 8 tall. Side: files
+      // 5..1 from the upper right down to the lower left along a line 20
+      // degrees clockwise from vertical (8 top faces, 5 rank-1 faces), at
+      // the left, right of the plane picker; the flat slice in the lower
+      // right, 8 wide and 5 tall. Either way the flat slice's top left square is
       // rank 8 (Top: file 1; Side: level 5), and it's clear of every slab. Slices don't overlap. The selected plane's slice and the
       // flat slice have halos (#<prefix>-halo-slab, #<prefix>-halo-flat).
       // The subtitle is above everything, the plane picker right of the row
-      // and left of the separator. Pieces: the cube's, plus the selected
+      // and left of the separator (Side: left of the row, the flat slice
+      // left of the separator). Pieces: the cube's, plus the selected
       // plane's again in the flat slice. Clicking a square in another
       // plane's slice selects only that plane; in the selected slice or the
       // flat slice it selects the cell. Iso-X animates (see
@@ -818,18 +825,25 @@ try {
       const row = t.boxes.slice(0, 5), flat = t.boxes[5];
       const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
       const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      const separate = row.slice(1).every((b, i) => isTop
-        ? b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1
-        : !overlaps(b, row[i]) && mid(b).x < mid(row[i]).x && mid(b).y > mid(row[i]).y);
+      // Side: each next slab lower and to the left, 20 degrees clockwise
+      // from vertical; their bounding boxes may overlap (the outlines are
+      // apart), but each next one's top is below the previous one's top.
+      const separate = row.slice(1).every((b, i) => {
+        if (isTop) return b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1;
+        const dx = mid(b).x - mid(row[i]).x, dy = mid(b).y - mid(row[i]).y;
+        const deg = Math.atan2(-dx, dy) * 180 / Math.PI;
+        return dy > 0 && Math.abs(deg - 20) < 1 && b.top > row[i].top;
+      });
       const selected = row[5 - expected[field]];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
-      // Top's flat slice is at the left edge, upright; Side's right-aligned
-      // with the row, wider than tall.
+      // Top's flat slice is at the left edge, left of the row, upright
+      // (taller than wide); Side's right of the row (the row at the left
+      // edge), wider than tall.
       const rowLeft = Math.min(...row.map((b) => b.left)), rowRight = Math.max(...row.map((b) => b.right));
       const flatPlace = isTop
         ? flat.left <= rowLeft + 1 && flat.bottom - flat.top > flat.right - flat.left
-        : Math.abs(flat.right - rowRight) < 1 && flat.right - flat.left > flat.bottom - flat.top;
+        : flat.right >= rowRight - 1 && rowLeft < flat.left && flat.right - flat.left > flat.bottom - flat.top;
       // The flat slice's top left square (rank 8; Top: file 1, Side: level 5).
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
@@ -841,14 +855,18 @@ try {
         halo: Boolean(haloOnSelected) && t.haloFlat,
         flat: row.every((b) => !overlaps(b, flat)) && flatPlace && cornerOk,
         title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
-        picker: t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX,
+        // Top's picker right of the row, left of the separator; Side's left
+        // of the row.
+        picker: isTop
+          ? t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX
+          : t.picker.right < Math.min(...row.map((b) => b.left)) && flat.right < sepX,
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
       };
       console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (cube ${totalPieces}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, as in the cube"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
+        console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, 20 degrees clockwise from vertical"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker ${isTop ? "right" : "left"}`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
