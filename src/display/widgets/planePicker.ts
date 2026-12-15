@@ -125,6 +125,8 @@ export const buildPlanePicker = (anchorX, centerY, { id, field, label: labelText
   const labelHalfLen = (labelText.length * (LABEL_FONT * 0.65 + LABEL_SPACING)) / 2;
   return {
     el: g, setValue,
+    // The up arrow's tip: the top of what's drawn (minY is its hit area's).
+    arrowTop: rowY(0) - ARROW_H / 2,
     minX: x0, maxX: labelX + LABEL_FONT * 0.6,
     minY: Math.min(y0, centerY - labelHalfLen), maxY: Math.max(y0 + rows * NP, centerY + labelHalfLen),
   };

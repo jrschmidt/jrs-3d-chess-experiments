@@ -26,27 +26,28 @@ import {
 //
 // In the Iso view modes (Iso and Iso-X), a view with an `isoColStep` draws
 // its slabs' columns along that screen direction instead of straight right:
-// the rows' lines tilt TILT_DEGREES, as on the matching face of the cube,
-// while the columns' lines stay vertical. Top's exploded slabs are slanted
+// the rows' lines tilt (front: TILT_DEGREES, up to the right; side:
+// SIDE_TILT_DEGREES, down to the right), while the columns' lines stay
+// vertical. Top's exploded slabs are slanted
 // (see `slant` below).
 //
 // In Iso and Iso-X, a view with `explode` (front, top, side) draws
 // every plane at once, each as its Iso slice, spread along `explode.axis`
 // from plane planeMax to plane 1 (front: left to right, down 20
 // degrees; top: top to bottom; side: from the upper right down to the
-// lower left, 20 degrees clockwise from vertical, outlines rather than
-// bounding boxes apart), not touching, all the same size,
+// lower left, as in the cube), not touching, all the same size,
 // shrunk so the whole set fits from the top of an upright 8-rank grid
 // centered on the bbox to the bottom,
-// left of the plane picker (and right-aligned against it). The selected plane's slab is
+// left of the plane picker (and right-aligned against it; side: at the
+// bbox's left edge). The selected plane's slab is
 // marked by a halo HALO_CELLS cells wide around its outline, fading from
 // white at its edge to the background, drawn behind everything (so the
 // neighboring slabs cover the parts that reach under them); the flat slice
 // (below) gets a halo of the same width. Clicking a square in the
 // selected slice selects its cell; in any other slice it selects only that
-// slice's plane. The selected plane is also drawn flat (as in Basic) in
-// the lower left corner (with `explode.flatRight`, side, the lower right,
-// the row then left-aligned), clear of the row, at FLAT_SCALE of its Basic size in
+// slice's plane. The selected plane is also drawn flat (as in Basic) in the lower left corner (or with
+// `explode.flatCorner` "bottom-right", side, the lower right, against
+// the bbox's right and bottom edges), clear of the row, at FLAT_SCALE of its Basic size in
 // every view (so all three big slices' cells are the same size), or
 // smaller if only less fits; it shows pieces and selects cells like the
 // selected slice.
@@ -79,8 +80,19 @@ import {
 // right, rows (ranks) along `slant.row`, up and to the left. In Basic it is
 // upright like the other slice views (files right, ranks up).
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
+// The tilt of Side View's slabs' row lines (and so their bottom edges).
+const SIDE_TILT_DEGREES = 45;
+const SIDE_TILT_RAD = SIDE_TILT_DEGREES * Math.PI / 180;
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
+// The gap between the outlines of Side View's exploded slabs: about what
+// Top View's bounding-box spacing leaves between its slabs' outlines.
+const SIDE_OUTLINE_GAP = PITCH * 0.43;
+// The least gap between Side View's slabs and its flat slice.
+const SIDE_FLAT_GAP = PITCH * 0.6;
+// How finely the Iso-X animation is sampled to keep its slabs clear of the
+// flat slice.
+const FLAT_CLEAR_STEPS = 40;
 // The exploded views' flat slice scale (of Basic's): the same in every
 // view, so their cells match; the largest that fits in all of them.
 const FLAT_SCALE = 0.8;
@@ -138,24 +150,27 @@ const SLICE_VIEWS = {
     title: "Side View", planeName: "File", planeField: "file", planeLabel: "FILE", planeMax: FILE_MAX,
     plane: (state) => state.file ?? 1,
     cellAt: (col, row, file) => ({ rank: RANK_MAX + 1 - col, level: row, file }),
-    // Down and to the right (tilted clockwise): toward rank 1, like the cube's
-    // rank axis reversed.
-    isoColStep: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
-    // Files 5..1 from the upper right down to the lower left, along a line
-    // TILT_DEGREES clockwise from vertical, neighbors' outlines (not their
-    // bounding boxes) EXPLODE_GAP apart. Each slab's depth runs one file up
-    // and to the right (toward file 5, the cube's file axis), so file 1 is
-    // in front and the slabs pushed together (Iso-X) are the cube's file
-    // layers. Each shows its level-5 top and rank-1 end (the cube's top and
-    // front faces). The plane picker is at the left, the row right of it
-    // and the flat slice in the lower right.
+    // Down and to the right (tilted clockwise), toward rank 1, steeper than
+    // the other Iso edges.
+    isoColStep: { x: Math.cos(SIDE_TILT_RAD), y: Math.sin(SIDE_TILT_RAD) },
+    // Files 5..1 from the upper right down to the lower left, as in the
+    // cube: each slab's depth runs one file up and to the right (toward
+    // file 5, the cube's file axis), so file 1 is in front and the slabs
+    // pushed together are the cube's file layers. Each shows its level-5
+    // top and rank-1 end (the cube's top and front faces). The slabs'
+    // outlines are SIDE_OUTLINE_GAP apart, about as in Top. The row starts
+    // at the left edge and runs into the lower left, so the flat slice goes
+    // in the lower right. The plane picker is beside file 5's slab, tops
+    // level, above the flat slice.
     explode: {
-      axis: { x: -Math.sin(TILT_RAD), y: Math.cos(TILT_RAD) },
+      axis: { x: -Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
       depth: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
       faces: [{ edge: "top", brightness: 0.8 }, { edge: "right", brightness: 0.6 }],
-      spacing: "outline",
-      flatRight: true,
-      pickerLeft: true,
+      flatCorner: "bottom-right",
+      outlineGap: SIDE_OUTLINE_GAP,
+      flatGap: SIDE_FLAT_GAP,
+      alignLeft: true,
+      pickerAtTop: true,
       animate: true,
     },
   },
@@ -390,7 +405,7 @@ const buildSliceView = (config, bbox, state) => {
   // placedSlices).
   let slabGroups = [];
   let haloSlabGroup = null;
-  let spread = { x: 0, y: 0 };
+  let spread = 0;
 
   // The title, with the plane shown under it; placed by layout.
   const subtitleText = () => `${config.planeName} ${plane}`;
@@ -413,30 +428,28 @@ const buildSliceView = (config, bbox, state) => {
   // upright grid of RANK_MAX rows centered on the bbox, the same for every
   // exploded view, so their titles line up.
   const rowTop = center.y - RANK_MAX * PITCH / 2;
-  // The exploded layout's left and right ends: the bbox's, less the plane
-  // picker and a gap on the picker's side (right; with
-  // `explode.pickerLeft`, left).
-  const pickerRoom = (planePicker.maxX - planePicker.minX) + pickerGap;
-  const pickerLeft = Boolean(config.explode?.pickerLeft);
-  const availMinX = pickerLeft ? bbox.minX + pickerRoom : bbox.minX;
-  const availMaxX = pickerLeft ? bbox.maxX : bbox.maxX - pickerRoom;
+  // An exploded row's right end (and a bottom-right flat slice's): a gap
+  // left of the plane picker, moved to the bbox's right edge.
+  const availMaxX = bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
 
   // The slices to draw for `mode` with plane `selected` selected, as
   // { slices, frame, spread }: `frame` is the extent the title and plane
   // picker are placed around. Exploded, the fully exploded row: planes
   // planeMax..1 along the axis, neighbors' bounding boxes (slab depth
-  // included) EXPLODE_GAP apart in x or y (with `explode.spacing`
-  // "outline", their outlines instead), as large as fits in the box from
-  // availMinX to availMaxX (the bbox less the plane picker's room) and from `rowTop` (so the titles line up)
-  // to the bbox's bottom, right-aligned in it (`explode.flatRight`:
-  // left-aligned); then the selected plane flat in the bbox's lower left
-  // corner (`explode.flatRight`: lower right; see flatSlice). `spread` is the
-  // vector from neighboring slabs' offset when touching (one cell along
-  // the depth) to their offset fully exploded (see applyExplode).
+  // included) EXPLODE_GAP apart in x or y (with `explode.outlineGap`,
+  // their outlines that far apart), as large as fits in the box from
+  // the bbox's left edge to a gap left of the plane picker (moved to the
+  // bbox's right edge) and from `rowTop` (so the titles line up)
+  // to the bbox's bottom while leaving room for the flat slice at
+  // FLAT_SCALE (clear of the slabs throughout Iso-X's animation),
+  // right-aligned in it (`explode.alignLeft`: left-aligned); then the selected plane flat
+  // in the bbox's lower left corner (see flatSlice). `spread` is how much
+  // farther apart neighboring slabs' centers are, along the axis, fully
+  // exploded than touching (see applyExplode).
   const placedSlices = (mode, selected) => {
     if (exploded(mode)) return explodedSlices(selected);
     const one = { plane: null, center, scale: 1 };
-    return { slices: [one], frame: extent(outerCorners(one)), spread: { x: 0, y: 0 } };
+    return { slices: [one], frame: extent(outerCorners(one)), spread: 0 };
   };
 
   // The exploded layout (see placedSlices).
@@ -444,89 +457,96 @@ const buildSliceView = (config, bbox, state) => {
     const { axis, depth } = config.explode;
     const planes = Array.from({ length: config.planeMax }, (_, i) => config.planeMax - i);
     const n = planes.length;
+    const availMinX = bbox.minX;
     // One slab's extent at scale 1 (depth included), and at scale s the
     // distance along the axis between neighboring slab centers.
     const unit = extent(slabCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1, slab: true }));
     const unitW = unit.maxX - unit.minX, unitH = unit.maxY - unit.minY;
-    // With `explode.spacing` "outline", neighbors' outlines (not their
-    // bounding boxes) are EXPLODE_GAP apart: the smallest step along the
-    // axis that keeps two copies of the slab's hull that far apart.
-    const outline = config.explode.spacing === "outline";
-    const unitHull = outline
-      ? convexHull(slabCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1, slab: true })) : null;
+    // Side's step (`explode.outlineGap`) is the least that keeps neighbors'
+    // outlines that far apart, found by bisection; the others' keeps their
+    // bounding boxes EXPLODE_GAP apart.
+    const { outlineGap, alignLeft } = config.explode;
+    const unitHull = convexHull(slabCorners({ plane: null, center: { x: 0, y: 0 }, scale: 1, slab: true }));
     const outlineStep = (s) => {
       const hull = unitHull.map((q) => ({ x: q.x * s, y: q.y * s }));
-      const at = (t) => hull.map((q) => ({ x: q.x + t * axis.x, y: q.y + t * axis.y }));
-      let lo = 0, hi = Math.hypot(unitW, unitH) * s + EXPLODE_GAP;
-      for (let i = 0; i < 40; i++) {
+      let lo = 0, hi = Math.hypot(unitW, unitH) * s + outlineGap;
+      for (let i = 0; i < 30; i++) {
         const mid = (lo + hi) / 2;
-        if (polygonDistance(hull, at(mid)) >= EXPLODE_GAP) hi = mid; else lo = mid;
+        const next = hull.map((q) => ({ x: q.x + mid * axis.x, y: q.y + mid * axis.y }));
+        if (polygonDistance(hull, next) >= outlineGap) hi = mid; else lo = mid;
       }
       return hi;
     };
-    const stepAt = (s) => outline ? outlineStep(s) : Math.min(
+    const stepAt = (s) => outlineGap ? outlineStep(s) : Math.min(
       Math.abs(axis.x) > 1e-9 ? (unitW * s + EXPLODE_GAP) / Math.abs(axis.x) : Infinity,
       Math.abs(axis.y) > 1e-9 ? (unitH * s + EXPLODE_GAP) / Math.abs(axis.y) : Infinity);
     // The row at scale s: its slab centers on the axis through the origin,
-    // then moved into place: top at rowTop, right end against the picker gap.
-    const rowAt = (s) => {
-      const step = stepAt(s);
+    // then moved into place: top at rowTop, right end against the picker gap
+    // (`explode.alignLeft`: left end at the bbox's left edge).
+    const rowAt = (s, step) => {
       const full = planes.map((p, i) => (
         { plane: p, center: { x: i * step * axis.x, y: i * step * axis.y }, scale: s, slab: true }));
       const fullExt = extent(full.flatMap(slabCorners));
-      // With `explode.flatRight`, left-aligned instead (the flat slice
-      // goes right of it).
-      const dx = config.explode.flatRight ? availMinX - fullExt.minX : availMaxX - fullExt.maxX;
+      const dx = alignLeft ? availMinX - fullExt.minX : availMaxX - fullExt.maxX;
       const dy = rowTop - fullExt.minY;
       return full.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
     };
-    // The row fits in the box, and leaves room for the flat slice at
-    // FLAT_SCALE (see flatSlice).
+    // How far apart neighboring slabs' centers are along the axis pushed
+    // together, and `row` at explode fraction f (see applyExplode).
+    const touchingAt = (s) => depth ? Math.abs(axis.x * depth.x + axis.y * depth.y) * PITCH * s : 0;
+    const rowDuring = (row, step, f) => row.map((sl, i) => {
+      const k = (f - 1) * (step - touchingAt(sl.scale)) * (i - (n - 1) / 2);
+      return { ...sl, center: { x: sl.center.x + k * axis.x, y: sl.center.y + k * axis.y } };
+    });
+    // The flat slice at FLAT_SCALE is clear of the row, and if it's
+    // animated, of its slabs all the way from pushed together to exploded.
+    const phases = config.explode.animate
+      ? Array.from({ length: FLAT_CLEAR_STEPS + 1 }, (_, i) => i / FLAT_CLEAR_STEPS) : [1];
+    const leavesFlatRoom = (row, step) => phases.every((f) => flatFits(rowDuring(row, step, f), selected, FLAT_SCALE));
+    // The row fits in the box, and leaves room for the flat slice.
     const fits = (s) => {
       const step = stepAt(s);
-      // The row's extent: the first slab's plus (n - 1) steps along the axis.
-      const w = unitW * s + (n - 1) * step * Math.abs(axis.x);
-      const h = unitH * s + (n - 1) * step * Math.abs(axis.y);
-      return w <= availMaxX - availMinX && h <= bbox.maxY - rowTop && flatFits(rowAt(s), selected, FLAT_SCALE);
+      return unitW * s + (n - 1) * step * Math.abs(axis.x) <= availMaxX - availMinX
+        && unitH * s + (n - 1) * step * Math.abs(axis.y) <= bbox.maxY - rowTop
+        && leavesFlatRoom(rowAt(s, step), step);
     };
     let lo = 0, hi = 1;
     if (fits(hi)) lo = hi;
     else for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
     const scale = lo, step = stepAt(scale);
-    const row = rowAt(scale);
+    const row = rowAt(scale, step);
     const frame = extent(row.flatMap(slabCorners));
-    // Neighbors' centers pushed together (one cell along the depth, toward
-    // the next slab: front: forward, top: down, side: toward file 1) and
-    // fully exploded (one step along the axis).
-    const dot = depth ? axis.x * depth.x + axis.y * depth.y : 0;
-    const touching = depth
-      ? { x: Math.sign(dot) * depth.x * PITCH * scale, y: Math.sign(dot) * depth.y * PITCH * scale }
-      : { x: 0, y: 0 };
-    const spread = { x: step * axis.x - touching.x, y: step * axis.y - touching.y };
-    return { slices: [...row, flatSlice(row, selected)], frame, spread };
+    return { slices: [...row, flatSlice(row, selected)], frame, spread: step - touchingAt(scale) };
   };
 
-  // The selected plane, flat, in the bbox's lower left corner (with
-  // `explode.flatRight`, its lower right, against the plane picker gap and
-  // right of the row): sized from
-  // the largest scale, up to 1 (its Basic size), that keeps it at least
-  // EXPLODE_GAP below every slab of `row` it shares any x with, or left of
-  // it by EXPLODE_GAP plus room for both halos (found by bisection, against
-  // the slabs' bounding boxes). The row is sized to leave room for it at
-  // FLAT_SCALE.
-  // Whether the flat slice fits at `scale` (see flatSlice).
+  // The flat slice's size at scale 1, and whether it fits at `scale`
+  // clear of `row`'s slabs (see flatSlice).
   const flatUnit = (selected) => {
     const unit = extent(outerCorners({ plane: selected, flat: true, center: { x: 0, y: 0 }, scale: 1 }));
     return { unitW: unit.maxX - unit.minX, unitH: unit.maxY - unit.minY };
   };
+  const flatAtRight = config.explode?.flatCorner === "bottom-right";
   const flatFits = (row, selected, scale) => {
     const { unitW, unitH } = flatUnit(selected);
-    const sideGap = EXPLODE_GAP + 2 * HALO_CELLS * PITCH * row[0].scale;
     const w = unitW * scale, h = unitH * scale;
+    // The least gaps beside and above it (`explode.flatGap`: wider, side).
+    const { flatGap = 0 } = config.explode;
+    const sideGap = Math.max(flatGap, EXPLODE_GAP + 2 * HALO_CELLS * PITCH * row[0].scale);
+    const topGap = Math.max(flatGap, EXPLODE_GAP);
+    const clearX = flatAtRight
+      ? (b) => b.maxX + sideGap <= bbox.maxX - w
+      : (b) => b.minX >= bbox.minX + w + sideGap;
     return row.map((sl) => extent(slabCorners(sl)))
-      .every((b) => (config.explode.flatRight ? b.maxX + sideGap <= availMaxX - w : b.minX >= availMinX + w + sideGap)
-        || b.maxY + EXPLODE_GAP <= bbox.maxY - h);
+      .every((b) => clearX(b) || b.maxY + topGap <= bbox.maxY - h);
   };
+
+  // The selected plane, flat, in the bbox's lower left corner (or, with
+  // `explode.flatCorner` "bottom-right", its lower right, against
+  // the bbox's right and bottom edges): sized from the largest scale, up to 1 (its Basic size),
+  // that keeps it at least EXPLODE_GAP below every slab of `row` it shares
+  // any x with, or beside it (left of it; bottom-right: right of it) by
+  // EXPLODE_GAP plus room for both halos (found by bisection, against the
+  // slabs' bounding boxes).
   const flatSlice = (row, selected) => {
     const { unitW, unitH } = flatUnit(selected);
     const fits = (scale) => flatFits(row, selected, scale);
@@ -534,11 +554,12 @@ const buildSliceView = (config, bbox, state) => {
     if (fits(hi)) lo = hi;
     else for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
     // Drawn at FLAT_SCALE (or smaller, if only less fits): left-aligned
-    // with the bbox's left edge (`explode.flatRight`: right-aligned against
-    // the plane picker gap), vertically centered where the largest one that fits would be.
+    // with the bbox's left edge (bottom-right: the right edge),
+    // vertically centered where the largest one that fits would be
+    // (bottom-right: on the bottom edge, as far from the row as it goes).
     const scale = Math.min(lo, FLAT_SCALE);
-    const w = unitW * scale, h = unitH * lo;
-    const cx = config.explode.flatRight ? availMaxX - w / 2 : availMinX + w / 2;
+    const w = unitW * scale, h = unitH * (flatAtRight ? scale : lo);
+    const cx = flatAtRight ? bbox.maxX - w / 2 : bbox.minX + w / 2;
     return { plane: selected, flat: true, center: { x: cx, y: bbox.maxY - h / 2 }, scale };
   };
 
@@ -700,32 +721,33 @@ const buildSliceView = (config, bbox, state) => {
     titleEl = newTitle;
     subtitleEl = newSubtitle;
 
-    // Exploded, the picker moves right of the frame and the flat slice (with
-    // `explode.pickerLeft`, left of them) and is centered on the row's
-    // height, its top kept inside the bbox.
+    // Exploded, the picker moves a gap right of the frame (the row) and is
+    // centered on its height, its top kept inside the bbox; with
+    // `explode.pickerAtTop`, its up arrow's tip is level with the frame's
+    // top instead (side: the top of file 5's slab, the nearest one).
     let pickerDx = 0, pickerDy = 0;
     if (exploded(mode)) {
       const rowMidY = (frame.minY + frame.maxY) / 2;
-      pickerDx = pickerLeft ? all.minX - pickerGap - planePicker.maxX : all.maxX + pickerGap - planePicker.minX;
-      pickerDy = Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);
+      pickerDx = frame.maxX + pickerGap - planePicker.minX;
+      pickerDy = config.explode.pickerAtTop ? frame.minY - planePicker.arrowTop : Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);
     }
     planePicker.el.setAttribute("transform", `translate(${pickerDx.toFixed(2)}, ${pickerDy.toFixed(2)})`);
   };
 
   // Moves the exploded row to explode fraction f (see explodeAt): slab i
-  // (0 = plane planeMax) is translated so neighboring slabs' centers move
-  // `spread` back toward touching per unit of 1 - f, keeping the row
-  // centered (pushed together, f = 0, they are one cell apart along the
-  // depth, a solid block, even where the axis isn't along the depth); the selected slab's halo moves with it at opacity `halo`.
+  // (0 = plane planeMax) is translated along the axis so neighboring slabs'
+  // centers are `spread` (along the axis) closer per unit of 1 - f, keeping the
+  // row centered; the selected slab's halo moves with it at opacity `halo`.
   // f = 1 puts every slab back where layout drew it.
   const applyExplode = ({ phase, f, halo }) => {
     el.setAttribute("data-iso-x-phase", phase);
     el.setAttribute("data-iso-x-explode", f.toFixed(3));
     if (!config.explode?.animate) return;
+    const { axis } = config.explode;
     const n = slabGroups.length;
     const offset = (i) => {
-      const k = (f - 1) * (i - (n - 1) / 2);
-      return `translate(${(k * spread.x).toFixed(2)}, ${(k * spread.y).toFixed(2)})`;
+      const k = (f - 1) * spread * (i - (n - 1) / 2);
+      return `translate(${(k * axis.x).toFixed(2)}, ${(k * axis.y).toFixed(2)})`;
     };
     slabGroups.forEach((g, i) => {
       if (f === 1) g.removeAttribute("transform");

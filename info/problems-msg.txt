@@ -1,0 +1,7 @@
+Problems that were already there:
+- The driver still exits with the same 9 FAILs as before the revert, in the cell display and the Basic mode cell and piece counts.
+- npm run build still stops on the unused initPostions in src/gameState/gameState.ts. Its call on line 220 is commented out, so the board isn't getting its starting position from it. That may also explain the 9 FAILs, but I haven't confirmed it.
+
+==========
+
+The same 9 driver FAILs and the initPostions build error from before are still there.

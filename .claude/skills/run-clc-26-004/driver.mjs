@@ -220,12 +220,12 @@ try {
   const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
   // Iso-X: Front View and Top View animate in a loop (data-iso-x-phase
   // and data-iso-x-explode on #<prefix>-view): hold the solid block (800 ms;
-  // explode 0, each slab's face one cell along the depth from the one
+  // explode 0, each slab's face one cell along the axis from the one
   // behind it), expand easing in and out (1200 ms), hold fully exploded
   // (5000 ms; exactly Iso's row), contract (300 ms), then again. Each
   // slab's group is moved by a translate, keeping the row centered on
-  // Iso's; partway, the vector between neighboring faces is
-  // block + f * (iso - block). The selected rank's halo (#<prefix>-halo-slab) fades in at the
+  // Iso's; partway, neighboring faces are cell + f * (full - cell)
+  // apart. The selected rank's halo (#<prefix>-halo-slab) fades in at the
   // end of the expansion and out over the contraction; the flat
   // slice's halo always shows. The title, plane picker and flat slice
   // never move. Iso doesn't animate, and returning to Iso-X restarts at
@@ -253,7 +253,16 @@ try {
     const title = document.getElementById(`${prefix}-title`);
     const view = document.getElementById(`${prefix}-view`);
     const slabHalo = document.getElementById(`${prefix}-halo-slab`);
+    const flatPts = groups[slabCount] ? [...groups[slabCount].querySelectorAll(".checkers polygon")].map(parse).flat() : [];
+    const fx = flatPts.map((q) => q[0]), fy = flatPts.map((q) => q[1]);
     return {
+      // Whether the flat slice's bounding box is clear of every slab's.
+      flatClear: slabs.every((g) => {
+        const pts = [...moved(g, ".checkers polygon"), ...moved(g, ".edges polygon")].flat();
+        const x = pts.map((q) => q[0]), y = pts.map((q) => q[1]);
+        return Math.max(...x) < Math.min(...fx) || Math.min(...x) > Math.max(...fx)
+          || Math.max(...y) < Math.min(...fy) || Math.min(...y) > Math.max(...fy);
+      }),
       phase: view.getAttribute("data-iso-x-phase"), f: Number(view.getAttribute("data-iso-x-explode")),
       haloOpacity: slabHalo ? Number(slabHalo.getAttribute("opacity") ?? 1) : null,
       flatHalo: Boolean(document.getElementById(`${prefix}-halo-flat`)?.childElementCount),
@@ -277,8 +286,7 @@ try {
       { prefix, ph }, { timeout, polling: 10 });
     at[ph] = Date.now() - tClick;
   };
-  const steps = (r) => r.faces.slice(1).map((q, i) => ({ x: q.x - r.faces[i].x, y: q.y - r.faces[i].y }));
-  const spacing = (r) => steps(r).map((v) => Math.hypot(v.x, v.y));
+  const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
   const shot = async (name) => {
     await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-isox-${name}.png`) });
     console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-isox-${name}.png`)}`);
@@ -302,18 +310,14 @@ try {
   const checks = {
     block: block.phase === "block" && block.f === 0 && sBlock.every((d) => near(d, block.cell, 0.5)),
     midway: mid.phase === "expand" && mid.f > 0 && mid.f < 1
-      // Each neighbor-to-neighbor vector partway from the block's to Iso's
-      // (they needn't be parallel: Side's block is along the depth).
-      && steps(mid).every((v, i) => {
-        const b = steps(block)[i], e = steps(isoRow)[i];
-        return near(v.x, b.x + mid.f * (e.x - b.x), 0.5) && near(v.y, b.y + mid.f * (e.y - b.y), 0.5);
-      }),
+      && sMid.every((d, i) => near(d, block.cell + mid.f * (full[i] - block.cell), 0.5)),
     expanded: expanded.phase === "expanded" && expanded.f === 1
       && expanded.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05)),
     againBlock: again.f === 0 && spacing(again).every((d) => near(d, block.cell, 0.5)),
     centered: [block, mid, expanded, again].every((r) => near(r.cx, isoRow.cx, 1) && near(r.cy, isoRow.cy, 1)),
     fixed: [block, mid, expanded, again].every((r) => r.fixed === isoRow.fixed),
     complete: [block, mid, expanded, again].every((r) => r.squares === squareCount && r.edges === edgeCount && r.flatHalo),
+    flatClear: [block, mid, expanded, again].every((r) => r.flatClear),
     halo: block.haloOpacity === 0 && again.haloOpacity === 0 && expanded.haloOpacity === 1 && isoRow.haloOpacity === 1,
     // From the click: expand at ~800 ms, expanded at ~2000, contract at
     // ~7000, block again at ~7300 (polling and screenshots run late).
@@ -536,6 +540,12 @@ try {
   // Front's big (flat) slice cell size in Iso, in SVG units; Top's and
   // Side's must match it.
   let frontFlatCell = null;
+  // Top's least gap between neighboring exploded slabs' outlines, in SVG
+  // units; Side's must be comparable.
+  let topOutlineGap = null;
+  // Top's gap between its exploded row and its plane picker, in pixels;
+  // Side's must be the same.
+  let topPickerGap = null;
   const SLICE_CHECKS = [
     { row: 0, label: "Front View", prefix: "front", cells: 25, pieces: 25, field: "rank", cols: 5,
       clickAt: { col: 4, row: 3, cell: { level: 3, rank: 8, file: 4 } }, carriedAt: { col: 1, row: 2 },
@@ -793,16 +803,15 @@ try {
       // first) and then the selected plane flat (a 6th group, `data-flat`),
       // each slab with 13 edge polygons. Top: slanted slabs stacked top to
       // bottom, left-aligned (5 rank-1 faces, 8 file-1 faces); the flat
-      // slice in the lower left, upright, 5 wide and 8 tall. Side: files
-      // 5..1 from the upper right down to the lower left along a line 20
-      // degrees clockwise from vertical (8 top faces, 5 rank-1 faces), at
-      // the left, right of the plane picker; the flat slice in the lower
-      // right, 8 wide and 5 tall. Either way the flat slice's top left square is
+      // slice in the lower left, upright, 5 wide and 8 tall. Side: as in
+      // the cube, files 5..1 from the upper right down to the lower left,
+      // each next slab lower and to the left (8 top faces, 5 rank-1 faces);
+      // the row at the left, the flat slice in the lower right, 8 wide and 5
+      // tall. Either way the flat slice's top left square is
       // rank 8 (Top: file 1; Side: level 5), and it's clear of every slab. Slices don't overlap. The selected plane's slice and the
       // flat slice have halos (#<prefix>-halo-slab, #<prefix>-halo-flat).
       // The subtitle is above everything, the plane picker right of the row
-      // and left of the separator (Side: left of the row, the flat slice
-      // left of the separator). Pieces: every piece, plus the selected
+      // and left of the separator. Pieces: every piece, plus the selected
       // plane's again in the flat slice. Clicking a square in another
       // plane's slice selects only that plane; in the selected slice or the
       // flat slice it selects the cell. Iso-X animates (see
@@ -825,58 +834,91 @@ try {
             const [[x0, y0], [x1, y1]] = flatPolys[0].getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
             return Math.hypot(x1 - x0, y1 - y0);
           })() : 0,
+          // Each slab's row line angle (degrees clockwise from horizontal)
+          // and its column line's sideways run.
+          tilts: groups.slice(0, 5).map((g) => {
+            const p = g.querySelector(".checkers polygon").getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+            return { row: Math.atan2(p[1][1] - p[0][1], p[1][0] - p[0][0]) * 180 / Math.PI, colDx: p[3][0] - p[0][0] };
+          }),
+          // The least distance between each two neighboring slabs' drawn
+          // polygons (corner to edge), in SVG units.
+          gaps: (() => {
+            const polys = groups.slice(0, 5).map((g) => [...g.querySelectorAll(".checkers polygon, .edges polygon")]
+              .map((el) => el.getAttribute("points").split(" ").map((q) => q.split(",").map(Number))));
+            const toEdge = ([x, y], [ax, ay], [bx, by]) => {
+              const dx = bx - ax, dy = by - ay;
+              const u = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+              return Math.hypot(x - ax - u * dx, y - ay - u * dy);
+            };
+            const least = (from, to) => {
+              let d = Infinity;
+              for (const q of from.flat()) for (const e of to) e.forEach((a, i) => { d = Math.min(d, toEdge(q, a, e[(i + 1) % e.length])); });
+              return d;
+            };
+            return polys.slice(1).map((b, i) => Math.min(least(b, polys[i]), least(polys[i], b)));
+          })(),
           pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
           flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
           subtitleBottom: rect(document.getElementById(`${prefix}-subtitle`)).bottom,
           picker: rect(document.getElementById(`${prefix}-plane-picker`)),
+          pickerArrowTop: rect(document.querySelector(`#${prefix}-plane-picker polygon`)).top,
         };
       }, { prefix, cornerIndex: (40 / cols - 1) * cols });
       const t = await topInfo();
       const row = t.boxes.slice(0, 5), flat = t.boxes[5];
       const mid = (b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 });
       const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      // Side: each next slab lower and to the left, 20 degrees clockwise
-      // from vertical; their bounding boxes may overlap (the outlines are
-      // apart), but each next one's top is below the previous one's top.
-      const separate = row.slice(1).every((b, i) => {
-        if (isTop) return b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1;
-        const dx = mid(b).x - mid(row[i]).x, dy = mid(b).y - mid(row[i]).y;
-        const deg = Math.atan2(-dx, dy) * 180 / Math.PI;
-        return dy > 0 && Math.abs(deg - 20) < 1 && b.top > row[i].top;
-      });
+      const separate = row.slice(1).every((b, i) => isTop
+        ? b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1
+        : mid(b).x < mid(row[i]).x && mid(b).y > mid(row[i]).y);
+      if (isTop) topOutlineGap = Math.min(...t.gaps);
+      const pickerGap = t.picker.left - Math.max(...row.map((b) => b.right));
+      if (isTop) topPickerGap = pickerGap;
       const selected = row[5 - expected[field]];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
-      // Top's flat slice is at the left edge, left of the row, upright
-      // (taller than wide); Side's right of the row (the row at the left
-      // edge), wider than tall.
+      // Top's flat slice is at the left edge, upright; Side's is right
+      // of the row (which starts left of it), wider than tall.
       const rowLeft = Math.min(...row.map((b) => b.left)), rowRight = Math.max(...row.map((b) => b.right));
       const flatPlace = isTop
         ? flat.left <= rowLeft + 1 && flat.bottom - flat.top > flat.right - flat.left
-        : flat.right >= rowRight - 1 && rowLeft < flat.left && flat.right - flat.left > flat.bottom - flat.top;
+        : flat.right > rowRight && rowLeft < flat.left && flat.right - flat.left > flat.bottom - flat.top;
       // The flat slice's top left square (rank 8; Top: file 1, Side: level 5).
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
         && t.corner.top - flat.top < 2;
+      // How far the flat slice is from the nearest slab (the larger of the
+      // horizontal and vertical gaps between their boxes), in pixels.
+      const flatGap = Math.min(...row.map((b) => Math.max(flat.left - b.right, b.left - flat.right, flat.top - b.bottom)));
       const checks = {
+        // Side's flat slice is well clear of the row, and left of the
+        // separator.
+        flatGap: isTop || (flatGap > 40 && flat.right < sepX),
         squares: t.groups === 6 && t.squares.every((n) => n === 40),
         edges: t.edges.slice(0, 5).every((n) => n === 13) && t.edges[5] === 0,
         separate,
+        // Side's slabs are about as far apart, outline to outline, as Top's
+        // (their bounding boxes may overlap).
+        gap: isTop || (topOutlineGap !== null && t.gaps.every((g) => Math.abs(g / topOutlineGap - 1) < 0.1)),
+        // Side's slabs' row lines (and bottom edges) run 45 degrees down to
+        // the right, their column lines vertical.
+        tilt: isTop || t.tilts.every((a) => Math.abs(a.row - 45) < 0.1 && Math.abs(a.colDx) < 0.02),
         halo: Boolean(haloOnSelected) && t.haloFlat,
         flat: row.every((b) => !overlaps(b, flat)) && flatPlace && cornerOk,
         title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
-        // Top's picker right of the row, left of the separator; Side's left
-        // of the row.
-        picker: isTop
-          ? t.picker.left > Math.max(...row.map((b) => b.right)) && t.picker.right < sepX
-          : t.picker.right < Math.min(...row.map((b) => b.left)) && flat.right < sepX,
+        picker: pickerGap > 0 && t.picker.right < sepX,
+        // Side's picker is as far from the row (file 5's slab) as Top's,
+        // its up arrow's tip level with that slab's top, clear of the flat
+        // slice.
+        pickerAtTop: isTop || (topPickerGap !== null && Math.abs(pickerGap - topPickerGap) < 1
+          && Math.abs(t.pickerArrowTop - row[0].top) < 1.5 && !overlaps(t.picker, flat)),
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
       };
-      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); ${JSON.stringify(checks)}`);
+      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; flat gap ${flatGap.toFixed(1)}; picker gap ${pickerGap.toFixed(1)}, arrow top ${t.pickerArrowTop.toFixed(1)} (slab ${row[0].top.toFixed(1)}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, 20 degrees clockwise from vertical"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker ${isTop ? "right" : "left"}`);
+        console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 45 degrees"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });

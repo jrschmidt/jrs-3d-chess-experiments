@@ -136,14 +136,18 @@ CWD. It:
    exploded: 6 `.slice` groups of 40 squares (planes 5..1, then the
    selected plane flat), 13 edge polygons per slab. Top: a left-aligned
    vertical stack, the flat slice in the lower left, upright, taller than
-   wide with rank 8, file 1 at its top left. Side: files 5..1 from the upper
-   right down to the lower left along a line 20° clockwise from vertical
-   (each next slab's center lower and to the left at that angle; outlines
-   apart, bounding boxes may overlap) at the left, the flat slice in the
-   lower right (right of the row, left of the picker), wider than tall with rank 8, level 5 at its top left. Slices don't overlap; the selected plane's slice is inside its
+   wide with rank 8, file 1 at its top left. Side: as in the cube, files
+   5..1 from the upper right down to the lower left (each next slab lower
+   and to the left, their outlines about as far apart as Top's, within
+   10%), starting at the left, each slab's row lines 45° clockwise
+   from horizontal and its column lines vertical, the flat slice in the lower
+   right, over 40 px from the nearest slab and left of the separator, wider than tall with rank 8, level 5 at
+   its top left. Slices don't overlap; the selected plane's slice is inside its
    halo (`#<view>-halo-slab`) and the flat slice has one
-   (`#<view>-halo-flat`); the flat slice is clear of every slice; subtitle above everything, plane picker right of the row (Side: left of the row, the flat slice left of the separator)
-   and left of the separator; the flat slice's cells are the same size as
+   (`#<view>-halo-flat`); the flat slice is clear of every slice; subtitle above everything, plane picker right of the row
+   and left of the separator (Side: as far from file 5's slab as Top's is
+   from its stack, its up arrow level with that slab's top, clear of the
+   flat slice); the flat slice's cells are the same size as
    Front's (56 units); pieces are every piece on the board (counted in
    Front's exploded row) plus the flat slice's
    (screenshots `screenshot-<top|side>-iso.png`). Clicking a square in
@@ -153,8 +157,7 @@ CWD. It:
    2,8,1 square restores the cell. In Iso-X, Top and Side must animate like
    Front View (the same checks as Front's Iso-X animation below, on
    `#top-view` / `#side-view`: 5 slabs pressed into one block, each plane's
-   face one cell from the next along the slab depth (partway, the vectors
-   between neighboring faces are interpolated from block to Iso), 240 squares, 65 edge polygons; screenshots
+   face one cell from the next, clear of the flat slice throughout, 240 squares, 65 edge polygons; screenshots
    `screenshot-<top|side>-isox-block/expanding/expanded.png`). Slice groups
    carry `data-plane` (slabs) or `data-flat`, and the driver orders them by
    plane (5..1, then flat), since Top draws its lower slabs
