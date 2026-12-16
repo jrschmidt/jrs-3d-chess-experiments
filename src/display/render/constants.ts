@@ -4,7 +4,7 @@
 
 export const PITCH = 70;         // world-unit distance between adjacent cell coordinates
 
-export const TILT_DEGREES = 20;  // isometric tilt angle; try other values freely
+export const TILT_DEGREES = 20;  // tilt of the projection that sets the view area (the slabs' angles are in drawSlice.ts)
 
 // The page background; must match the body background in src/style.css.
 export const BACKGROUND_COLOR = "#2f3f4f";

@@ -82,8 +82,7 @@ CWD. It:
    cube at the bottom, none overlapping; that the view-option widget sits
    just left of the view mode picker, centered on the diag toggle's height;
    that the view mode picker (`#view-mode-picker`) sits just left of the
-   diag toggle at the same height, is captioned "View Mode", offers closed, open and
-   active with closed selected, and that clicking open
+   diag toggle at the same height, is captioned "View Mode", offers closed, open and active with closed selected, and that clicking open
    (`[data-value="open"]`) highlights it without changing the view or moving
    a widget (screenshot `screenshot-view-mode-open.png`), that open stays
    selected after switching to Top View and back to Front View (the view
@@ -141,7 +140,7 @@ CWD. It:
    wide with rank 8, file 1 at its top left. Side: as in the cube, files
    5..1 from the upper right down to the lower left (each next slab lower
    and to the left, their outlines about as far apart as Top's, within
-   10%), starting at the left, each slab's row lines 45° clockwise
+   10%), starting at the left, each slab's row lines 30° clockwise
    from horizontal and its column lines vertical, the flat slice in the lower
    right, over 40 px from the nearest slab and left of the separator, wider than tall with rank 8, level 5 at
    its top left. Slices don't overlap; the selected plane's slice is inside its
@@ -165,7 +164,7 @@ CWD. It:
    plane (5..1, then flat), since Top draws its lower slabs
    first. Front in open must draw
    all 8 rank slices (200 squares, rank 8
-   first), separate, left to right along a +20 degree axis, each a slanted
+   first), separate, left to right along a +30 degree axis, each a slanted
    slice, all the same size, the selected rank's slab surrounded by a halo half a
    cell wide on every side (`#front-halo-slab`; the flat slice gets one half
    of its own cells wide, `#front-halo-flat`), with every piece
@@ -201,7 +200,8 @@ CWD. It:
    unchanged (screenshots `screenshot-<view>-active-closed/expanding/open.png`).
    Then picks open and confirms it stays static and fully open for 1500
    ms (phase `static`), that active restarts at closed, and returns to open.
-   Then picks closed again. Finally clicks "Front View" again and confirms only `#front-view`
+   Then `checkAngles` checks the slabs' rank edges
+   and file edges are at 30 degrees and level edges vertical. Then picks closed again. Finally clicks "Front View" again and confirms only `#front-view`
    is shown, the cell is still 2,8,1, the diagonals are still on, and only
    `#front-title` ("Front View") is shown.
    `#not-implemented` (front-black, side-black) can't be reached from the

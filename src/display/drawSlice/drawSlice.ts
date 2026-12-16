@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { pieceAt, LEVEL_MAX, RANK_MAX, FILE_MAX } from '../../gameState/gameState.ts';
-import { PITCH, TILT_DEGREES, BACKGROUND_COLOR } from '../render/constants.ts';
+import { PITCH, BACKGROUND_COLOR } from '../render/constants.ts';
 import { svgEl } from '../render/svg.ts';
 import { renderPieceIcon } from '../render/pieceIcons.ts';
 import {
@@ -24,6 +24,11 @@ import {
 // `planeField` (with its caption and maximum) is the field the view's plane
 // picker changes.
 //
+// Edges along the ranks run down to the right (toward rank 1) at
+// RANK_TILT_DEGREES, edges along the files up to the right (toward file 5) at
+// FILE_TILT_DEGREES, edges along the levels vertical. At 30 degrees both, it is
+// a true isometric view.
+//
 // The view mode only says how far apart the slabs are:
 // - closed: pushed together into one solid cube.
 // - open: spread out along `explode.axis`, not touching.
@@ -38,7 +43,7 @@ import {
 // `data-explode-fraction`.
 //
 // Open, the slabs run from plane planeMax to plane 1 (front: left to right,
-// down 20 degrees; top: top to bottom; side: from the upper right down to
+// down at RANK_TILT_DEGREES; top: top to bottom; side: from the upper right down to
 // the lower left, as in the cube), all the same size, shrunk so the whole
 // set fits from the top of an upright 8-rank grid centered on the bbox to
 // the bottom, left of the plane picker (and right-aligned against it; side:
@@ -47,8 +52,8 @@ import {
 // bottom). Each slice is drawn in its own group, back to front, so the
 // closed cube hides what's inside it.
 //
-// A slab's columns run along `isoColStep` (front: TILT_DEGREES, up to the
-// right; side: SIDE_TILT_DEGREES, down to the right) and its rows straight
+// A slab's columns run along `isoColStep` (front: the files, up to the
+// right; side: the ranks, down to the right) and its rows straight
 // up; with `slant` (top) it is drawn as the cube's top face instead: columns
 // (files) along `slant.col`, up and to the right, rows (ranks) along
 // `slant.row`, up and to the left. Its face is the plane's face, and its
@@ -72,10 +77,17 @@ import {
 // size), or smaller if only less fits. It always has a halo, HALO_CELLS of
 // its own cells wide, and shows pieces like the selected slab. For now it is
 // a thumbnail, out of the way, and ignores clicks.
-const TILT_RAD = TILT_DEGREES * Math.PI / 180;
-// The tilt of Side View's slabs' row lines (and so their bottom edges).
-const SIDE_TILT_DEGREES = 45;
-const SIDE_TILT_RAD = SIDE_TILT_DEGREES * Math.PI / 180;
+// The angles from horizontal of the slabs' edges along the ranks and along
+// the files. The view area has its own (TILT_DEGREES in render/constants.ts).
+const RANK_TILT_DEGREES = 30;
+const FILE_TILT_DEGREES = 30;
+const RANK_TILT_RAD = RANK_TILT_DEGREES * Math.PI / 180;
+const FILE_TILT_RAD = FILE_TILT_DEGREES * Math.PI / 180;
+// The screen directions (unit vectors) toward file 5 and toward rank 1, and
+// the opposite of a direction.
+const TOWARD_FILE_5 = { x: Math.cos(FILE_TILT_RAD), y: -Math.sin(FILE_TILT_RAD) };
+const TOWARD_RANK_1 = { x: Math.cos(RANK_TILT_RAD), y: Math.sin(RANK_TILT_RAD) };
+const opposite = (v) => ({ x: -v.x, y: -v.y });
 const HALO_CELLS = 0.5;
 const EXPLODE_GAP = PITCH * 0.15;
 // The gap between the outlines of Side View's exploded slabs: about what
@@ -129,15 +141,13 @@ const SLICE_VIEWS = {
     title: "Front View", planeName: "Rank", planeField: "rank", planeLabel: "RANK", planeMax: RANK_MAX,
     plane: (state) => state.rank ?? 1,
     cellAt: (col, row, rank) => ({ rank, level: row, file: col }),
-    // Up and to the right (tilted counterclockwise), like the cube's file axis.
-    isoColStep: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
-    // Ranks 8..1 down and to the right (tilted clockwise), like the cube's
-    // rank axis reversed: rank 8 at the back, rank 1 at the front.
-    // Each slab's depth runs up and to the left, toward rank 8, like the
-    // cube's rank axis.
+    // Files up and to the right, like the cube's file axis. Ranks 8..1 down
+    // and to the right: rank 8 at the back, rank 1 at the front. Each slab's
+    // depth runs up and to the left, toward rank 8.
+    isoColStep: TOWARD_FILE_5,
     explode: {
-      axis: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
-      depth: { x: -Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
+      axis: TOWARD_RANK_1,
+      depth: opposite(TOWARD_RANK_1),
       faces: [{ edge: "top", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
       flatCorner: "bottom-right",
     },
@@ -149,10 +159,7 @@ const SLICE_VIEWS = {
     title: "Side View", planeName: "File", planeField: "file", planeLabel: "FILE", planeMax: FILE_MAX,
     plane: (state) => state.file ?? 1,
     cellAt: (col, row, file) => ({ rank: RANK_MAX + 1 - col, level: row, file }),
-    // Down and to the right (tilted clockwise), toward rank 1, steeper than
-    // the other views' slab edges.
-    isoColStep: { x: Math.cos(SIDE_TILT_RAD), y: Math.sin(SIDE_TILT_RAD) },
-    // Files 5..1 from the upper right down to the lower left, as in the
+    // Ranks down and to the right, toward rank 1. Files 5..1 from the upper right down to the lower left, as in the
     // cube: each slab's depth runs one file up and to the right (toward
     // file 5, the cube's file axis), so file 1 is in front and the slabs
     // pushed together are the cube's file layers. Each shows its level-5
@@ -161,9 +168,10 @@ const SLICE_VIEWS = {
     // at the left edge and runs into the lower left, so the flat slice goes
     // in the lower right. The plane picker is beside file 5's slab, tops
     // level, above the flat slice.
+    isoColStep: TOWARD_RANK_1,
     explode: {
-      axis: { x: -Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
-      depth: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
+      axis: opposite(TOWARD_FILE_5),
+      depth: TOWARD_FILE_5,
       faces: [{ edge: "top", brightness: 0.8 }, { edge: "right", brightness: 0.6 }],
       flatCorner: "bottom-right",
       outlineGap: SIDE_OUTLINE_GAP,
@@ -181,13 +189,10 @@ const SLICE_VIEWS = {
     title: "Top View", planeName: "Level", planeField: "level", planeLabel: "LEVEL", planeMax: LEVEL_MAX,
     plane: (state) => state.level ?? LEVEL_MAX,
     cellAt: (col, row, level) => ({ rank: row, level, file: col }),
-    slant: {
-      col: { x: Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
-      row: { x: -Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
-    },
     // Levels 5..1 stacked top to bottom, each a slab one level thick
     // (depth down), showing its rank-1 (lower right) and file-1 (lower
     // left) side faces, like the cube.
+    slant: { col: TOWARD_FILE_5, row: opposite(TOWARD_RANK_1) },
     explode: {
       axis: { x: 0, y: 1 },
       depth: { x: 0, y: 1 },

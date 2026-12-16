@@ -223,6 +223,26 @@ try {
     return `${r.width.toFixed(1)}x${r.height.toFixed(1)}`;
   }, sel);
   const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
+  // The slabs' edges along the ranks run 30 degrees down to the right, those
+  // along the files 30 degrees up to the right, those along the levels
+  // vertical.
+  const checkAngles = async (prefix, label) => {
+    const angles = await page.evaluate((prefix) => {
+      const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+      // Degrees from horizontal, positive up to the right, in (-90, 90].
+      const deg = (a, b) => { const d = Math.atan2(a[1] - b[1], b[0] - a[0]) * 180 / Math.PI; return d > 90.5 ? d - 180 : d < -89.5 ? d + 180 : d; };
+      const slab = document.querySelector(`#${prefix}-slices > .slice[data-plane]`);
+      const square = parse(slab.querySelector(".checkers polygon")), edge = parse(slab.querySelector(".edges polygon"));
+      return [deg(square[0], square[1]), deg(square[0], square[3]), deg(edge[0], edge[3])];
+    }, prefix);
+    // The angles of the columns, the rows and the slab depth.
+    const want = { front: [30, 90, -30], top: [30, -30, 90], side: [-30, 90, 30] }[prefix];
+    console.log(`${prefix} open: column, row and depth angles ${angles.map((a) => a.toFixed(1)).join(",")} (want ${want.join(",")})`);
+    if (!angles.every((a, i) => Math.abs(a - want[i]) < 0.1)) {
+      console.error(`FAIL: ${label}'s slabs should have rank and file edges at 30 degrees`);
+      exitCode = 1;
+    }
+  };
   // The view modes only move the slabs (data-explode-phase and
   // data-explode-fraction on #<prefix>-view). open: spread apart, static.
   // closed: one solid cube, static (fraction 0, each slab's face one cell
@@ -515,7 +535,7 @@ try {
   }
 
   // The view mode picker sits just left of the diag toggle, centered on the
-  // same height, captioned "View Mode", offering closed, open and active with
+  // same height, captioned "View Mode", offering closed, open and active, with
   // closed selected. Picking open highlights it
   // without changing the view shown or moving any widget, and keeps it
   // across view changes; picking closed puts it back.
@@ -535,7 +555,7 @@ try {
   console.log(`view mode picker: ${JSON.stringify(mode)}`);
   if (mode.caption !== "View Mode" || mode.options !== "closed,open,active" || mode.selected !== "closed"
       || mode.gap <= 0 || mode.gap > 30 || Math.abs(mode.centerY - mode.diagCenterY) > 5) {
-    console.error("FAIL: view mode picker should be captioned View Mode, offer closed,open,active with closed selected, and sit just left of the diag toggle at the same height");
+    console.error("FAIL: view mode picker should be captioned View Mode, offer closed, open and active with closed selected, and sit just left of the diag toggle at the same height");
     exitCode = 1;
   }
   const modeBoxesBefore = await widgetBoxes();
@@ -918,9 +938,9 @@ try {
         // Side's slabs are about as far apart, outline to outline, as Top's
         // (their bounding boxes may overlap).
         gap: isTop || (topOutlineGap !== null && t.gaps.every((g) => Math.abs(g / topOutlineGap - 1) < 0.1)),
-        // Side's slabs' row lines (and bottom edges) run 45 degrees down to
+        // Side's slabs' row lines (and bottom edges) run 30 degrees down to
         // the right, their column lines vertical.
-        tilt: isTop || t.tilts.every((a) => Math.abs(a.row - 45) < 0.1 && Math.abs(a.colDx) < 0.02),
+        tilt: isTop || t.tilts.every((a) => Math.abs(a.row - 30) < 0.1 && Math.abs(a.colDx) < 0.02),
         halo: Boolean(haloOnSelected) && t.haloFlat,
         flat: row.every((b) => !overlaps(b, flat)) && flatPlace && cornerOk,
         title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
@@ -936,7 +956,7 @@ try {
       };
       console.log(`${prefix} open: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; flat gap ${flatGap.toFixed(1)}; picker gap ${pickerGap.toFixed(1)}, arrow top ${t.pickerArrowTop.toFixed(1)} (slab ${row[0].top.toFixed(1)}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 45 degrees"}), the selected one haloed, the selected ${field} flat at the lower right, title above and picker right`);
+        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 30 degrees"}), the selected one haloed, the selected ${field} flat at the lower right, title above and picker right`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-open.png`) });
@@ -973,8 +993,8 @@ try {
     } else {
       // open: Front draws all 8 rank
       // slices (25 squares each, rank 8 first), left to right along an axis
-      // tilted 20 degrees clockwise (down to the right), not touching, each an
-      // slanted slice (row lines -20 degrees, column lines vertical), all the same
+      // tilted 30 degrees clockwise (down to the right), not touching, each an
+      // slanted slice (row lines -30 degrees, column lines vertical), all the same
       // size, the selected rank's surrounded by a halo about half a cell wide
       // (#front-halo, behind the slabs), with every rank's pieces; the
       // subtitle above them and the plane picker right of them, left of the
@@ -1063,15 +1083,15 @@ try {
         const axisDeg = Math.atan2(x.slices[7].cy - x.slices[0].cy, x.slices[7].cx - x.slices[0].cx) * 180 / Math.PI;
         // Points are rounded to 0.01, so the small slices' angles are only that
         // close.
-        const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 20) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
+        const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 30) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
         const equal = widths.every((w) => Math.abs(w - widths[0]) < 0.5);
         totalPieces ??= x.slicePieces.reduce((a, b) => a + b, 0);
         console.log(`front open (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (all ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
         const rankPieces = x.slicePieces[selIdx];
         if (x.squares !== 225 || x.slices.length !== 8 || !equal || !ordered
-            || Math.abs(axisDeg - 20) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
+            || Math.abs(axisDeg - 30) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
             || !(x.checkersRight < x.pickerLeft) || !(x.pickerRight < x.sepX)) {
-          console.error(`FAIL: Front View in open (${name}) should show 8 separate rank slices, rank 8 first, along a +20 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
+          console.error(`FAIL: Front View in open (${name}) should show 8 separate rank slices, rank 8 first, along a +30 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
           exitCode = 1;
         }
         const slabsClear = x.edgeSlabs.length === 8 && x.edgeSlabs.every((e, i) =>
@@ -1150,6 +1170,7 @@ try {
       await checkState("front back in open, carried cell restored", expected);
       await checkModes("front", { label: "Front View", slabs: 8, squares: 225, edges: 80, field, expected });
     }
+    await checkAngles(prefix, label);
     await page.locator('#view-mode-picker [data-value="closed"]').click();
     if ((await page.evaluate((prefix) => document.getElementById(`${prefix}-view`).getAttribute("data-explode-fraction"), prefix)) !== "0.000") {
       console.error(`FAIL: ${label} back in closed should show the closed cube`);
