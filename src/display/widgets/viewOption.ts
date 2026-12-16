@@ -5,7 +5,7 @@ import { TEXT_STYLE, makePanelRect, makeHitRect, emitDisplayChange } from './wid
 
 // Selector for the camera view: three options stacked vertically, anchored
 // so its right edge sits at anchorRightX and its vertical midpoint at
-// anchorCenterY (the caller passes a point just left of the diag toggle,
+// anchorCenterY (the caller passes a point just left of the view mode picker,
 // halfway down the page, so the widget sits beside it).
 //
 // The widget keeps its own selected option and fires a "view"

@@ -9,8 +9,10 @@ export const TILT_DEGREES = 20;  // tilt of the projection that sets the view ar
 // The page background; must match the body background in src/style.css.
 export const BACKGROUND_COLOR = "#2f3f4f";
 
-// Light and dark variants of green, red and blue, their pairwise mixes, plus a
-// cell highlight color.
+// Light and dark variants of green (level), red (rank) and blue (file), their
+// pairwise mixes, plus a cell highlight color. Unused for now: kept as the
+// color convention for marking a level, rank or file, last used by the cell
+// indicator cube (see docs/removed-widgets.md).
 export const LIGHT_GREEN = "#339933";
 export const DARK_GREEN = "#336633";
 export const LIGHT_RED = "#993333";

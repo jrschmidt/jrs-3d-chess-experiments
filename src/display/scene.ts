@@ -5,11 +5,9 @@ import { svgEl } from './render/svg.ts';
 import { emptyBounds, extendBounds, mergeBounds } from './render/bounds.ts';
 import { boundaryCorners } from './render/isoProjection.ts';
 import {
-  PERIMETER_COLOR, CHECKER_COLORS, isDarkCell, DIAG_COLORS, diagForCell,
+  CHECKER_COLORS, isDarkCell, DIAG_COLORS, diagForCell,
 } from './render/cellColors.ts';
 import { buildSliceViews } from './drawSlice/drawSlice.ts';
-import { buildCellIndicatorCube } from './widgets/cellIndicatorCube.ts';
-import { buildDiagToggle } from './widgets/diagToggle.ts';
 import { buildViewOption } from './widgets/viewOption.ts';
 import { buildViewModePicker } from './widgets/viewModePicker.ts';
 import { buildCellDisplay } from './widgets/cellDisplay.ts';
@@ -18,7 +16,7 @@ import {
 } from './widgets/widgetChrome.ts';
 import {
   getDisplayState,
-  changeView, setPerspective, setLevel, setRank, setFile, setShow3dDiagonals, setViewMode,
+  changeView, setPerspective, setLevel, setRank, setFile, setViewMode,
 } from './displayState.ts';
 
 // The scene controller: builds the whole #scene SVG (the views, the
@@ -37,8 +35,6 @@ let notImplementedEl = null;
 // Populated by buildControls; refreshDisplay resyncs them to displayState
 // (refreshCellDisplay updates the cell display).
 let cellDisplayEl = null;
-let cellIndicatorCubeEl = null;
-let diagToggleEl = null;
 let viewModePickerEl = null;
 
 // Draws the pieces, once the game state is set up (see app.ts). The views
@@ -57,8 +53,6 @@ const refreshDisplay = () => {
   }
   notImplementedEl.setAttribute("display", state.view in views ? "none" : "inline");
   // A view change can reset fields other widgets own, so resync them.
-  cellIndicatorCubeEl.setValue({ level: state.level, rank: state.rank, file: state.file });
-  diagToggleEl.setValue(state.show3dDiagonals);
   viewModePickerEl.setValue(state.viewMode);
   refreshCellDisplay(state);
 };
@@ -87,7 +81,6 @@ const SETTERS = {
   level: setLevel,
   rank: setRank,
   file: setFile,
-  show3dDiagonals: setShow3dDiagonals,
   viewMode: setViewMode,
 };
 
@@ -139,10 +132,9 @@ const shiftX = (widgets, dx) => {
 };
 
 // The widget column, right of the view area (which every view fits in) and
-// starting at colLeft: the cell display at the top; halfway down, a row of
-// the view selector, the view mode picker and the diagonal toggle, left to
-// right; and the cell indicator cube at the bottom, level with the view
-// area's bottom. The three rows are centered on the column's center line.
+// starting at colLeft: the cell display at the top; and halfway down, a row
+// of the view selector and the view mode picker, left to right. Both rows
+// are centered on the column's center line.
 // bbox must cover just the view area; the widgets are merged into it.
 const buildControls = (svg, bbox, colLeft, state) => {
   // Halfway down the page: the viewBox is centered vertically on the page,
@@ -152,18 +144,10 @@ const buildControls = (svg, bbox, colLeft, state) => {
 
   // Built at the column's left, then centered below.
   const cellDisplay = buildCellDisplay(colLeft, bbox.minY + PITCH * 0.4);
-  // Inactive for now: greyed out, with the diagonals staying on.
-  const diagToggle = buildDiagToggle(colLeft, centerY, { initial: state.show3dDiagonals, enabled: false });
-  const viewModePicker = buildViewModePicker(diagToggle.minX - gap, centerY, { initial: state.viewMode });
+  const viewModePicker = buildViewModePicker(colLeft, centerY, { initial: state.viewMode });
   const viewOption = buildViewOption(viewModePicker.minX - gap, centerY, { initial: state.view });
-  const cellIndicatorCube = buildCellIndicatorCube(colLeft, bbox.maxY, {
-    initial: { level: state.level, rank: state.rank, file: state.file },
-    checkerColors: CHECKER_COLORS.focus,
-    edgeColor: PERIMETER_COLOR,
-    isDarkCell,
-  });
 
-  const rows = [[cellDisplay], [viewOption, viewModePicker, diagToggle], [cellIndicatorCube]];
+  const rows = [[cellDisplay], [viewOption, viewModePicker]];
   const span = (row) => ({
     minX: Math.min(...row.map((w) => w.minX)), maxX: Math.max(...row.map((w) => w.maxX)),
   });
@@ -179,9 +163,7 @@ const buildControls = (svg, bbox, colLeft, state) => {
   }
 
   cellDisplayEl = cellDisplay;
-  diagToggleEl = diagToggle;
   viewModePickerEl = viewModePicker;
-  cellIndicatorCubeEl = cellIndicatorCube;
 };
 
 // Returns the viewBox rect.

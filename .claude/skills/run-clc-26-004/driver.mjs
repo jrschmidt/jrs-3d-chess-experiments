@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Driver for Chess 321 (formerly x3d-chess and clc-26-004, the "5x5x8 Cube"
 // isometric SVG visualization): starts the Vite dev server, drives the app with
-// Playwright/Chromium, takes screenshots, exercises the cell indicator cube, diagonal
-// toggle, view-option and view mode picker widgets, and reports console errors.
+// Playwright/Chromium, takes screenshots, exercises the plane picker,
+// view-option and view mode picker widgets, and reports console errors.
 //
 // Usage:
 //   node .claude/skills/run-clc-26-004/driver.mjs [outDir]
@@ -76,17 +76,29 @@ try {
   await page.screenshot({ path: path.join(outDir, "screenshot.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot.png")}`);
 
-  // The cell indicator cube (see buildCellIndicatorCube in src/display/widgets/cellIndicatorCube.ts)
-  // has one hit target per numeral, the only elements with a `cursor:
-  // pointer` style in its #cell-indicator-cube-<field> group, in drawn order: level
-  // 5..1, rank 8..1, file 1..5. pick(field, value) clicks one; shownValue
-  // reads which numeral is highlighted (shown at full opacity).
-  const PICKER_ORDER = { level: [5, 4, 3, 2, 1], rank: [8, 7, 6, 5, 4, 3, 2, 1], file: [1, 2, 3, 4, 5] };
-  const pick = (field, value) =>
-    page.locator(`#cell-indicator-cube-${field} rect[style*="cursor: pointer"]`).nth(PICKER_ORDER[field].indexOf(value)).click();
-  const shownValue = (field) => page.evaluate((field) =>
-    [...document.querySelectorAll(`#cell-indicator-cube-${field} text`)]
-      .filter((t) => t.getAttribute("opacity") === "1").map((t) => t.textContent).join(","), field);
+  // pick(field, value) sets one coordinate of the selected cell with a plane
+  // picker: it switches to the view that has the field's picker, clicks the
+  // numeral, and switches back. shownValue reads a coordinate from the cell
+  // display.
+  const FIELD_VIEWS = { rank: "front", level: "top", file: "side" };
+  const FIELD_MAX = { level: 5, rank: 8, file: 5 };
+  const VIEW_ROWS = ["front", "top", "side"];    // the view selector's rows
+  const pick = async (field, value) => {
+    const shown = await page.evaluate((views) =>
+      views.find((v) => document.getElementById(`${v}-view`).getAttribute("display") === "inline"), VIEW_ROWS);
+    const view = FIELD_VIEWS[field];
+    const show = (v) => page.locator('#view-option rect[style*="cursor: pointer"]').nth(VIEW_ROWS.indexOf(v)).click();
+    if (view !== shown) await show(view);
+    await page.locator(`#${view}-plane-picker [data-value="${value}"]`).click();
+    if (view !== shown) await show(shown);
+  };
+  const shownValue = (field) => page.locator(`#cell-display-${field}`).textContent();
+
+  // The cell indicator cube was removed (see docs/removed-widgets.md).
+  if (await page.locator("#cell-indicator-cube").count() !== 0) {
+    console.error("FAIL: there should be no cell indicator cube");
+    exitCode = 1;
+  }
 
   // The app starts in Front View at its initial cell (level 3, rank 1,
   // file 3; initDisplayStates in src/display/displayState.ts).
@@ -103,55 +115,22 @@ try {
   await pick("rank", 4);
   await pick("file", 1);
 
-  // Representative interaction: click the indicator cube's level 2 and confirm the
-  // highlighted LEVEL numeral moves (1 -> 2).
+  // Representative interaction: pick level 2 and confirm the cell display's
+  // level changes (1 -> 2).
   const before = await shownValue("level");
   await pick("level", 2);
   const after = await shownValue("level");
   console.log(`focus level: ${before} -> ${after}`);
   if (before !== "1" || after !== "2") {
-    console.error("FAIL: clicking level 2 in the cell indicator cube did not move the LEVEL highlight from 1 to 2");
+    console.error("FAIL: picking level 2 did not change the cell display's level from 1 to 2");
     exitCode = 1;
   }
-
-  // The indicator cube draws the selected level's squares in green, the
-  // selected rank's in red and the selected file's in blue, squares on two
-  // of them in a mix and the selected cell (when on the surface) in orange.
-  // Counts per class (L, R, F, LR, LF, RF, LRF) over the 105 face squares,
-  // counted by hand: the top face is all level 5, the front all rank 1 and
-  // the left all file 1.
-  const HIGHLIGHT_FILLS = {
-    L: ["#339933", "#336633"], R: ["#993333", "#663333"], F: ["#333399", "#333366"],
-    LR: ["#999933"], LF: ["#339999"], RF: ["#993399"], LRF: ["#ff8000"],
-  };
-  const indicatorHighlights = () => page.evaluate((classes) => {
-    const fills = [...document.querySelectorAll("#cell-indicator-cube-faces polygon")].map((p) => p.getAttribute("fill"));
-    return Object.entries(classes)
-      .map(([name, colors]) => `${name} ${fills.filter((f) => colors.includes(f)).length}`).join(", ");
-  }, HIGHLIGHT_FILLS);
-  const HIGHLIGHT_CHECKS = [
-    { cell: "2,4,1", picks: [], expected: "L 4, R 4, F 39, LR 0, LF 8, RF 5, LRF 1" },
-    { cell: "5,4,1", picks: [["level", 5]], expected: "L 32, R 0, F 32, LR 4, LF 15, RF 4, LRF 2" },
-    { cell: "2,4,2", picks: [["level", 2], ["file", 2]], expected: "L 11, R 8, F 11, LR 1, LF 1, RF 1, LRF 0" },
-  ];
-  for (const { cell, picks, expected } of HIGHLIGHT_CHECKS) {
-    for (const [field, value] of picks) await pick(field, value);
-    const got = await indicatorHighlights();
-    console.log(`indicator cube highlights at ${cell}: ${got}`);
-    if (got !== expected) {
-      console.error(`FAIL: expected indicator cube highlights at ${cell}: ${expected}`);
-      exitCode = 1;
-    }
-  }
-  await pick("file", 1);
 
   await page.screenshot({ path: path.join(outDir, "screenshot-level2.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot-level2.png")}`);
 
   // The diag-square overlay (Front View's, shown at startup) defaults to on;
-  // confirm that, then that the diag-toggle widget (inactive for now, see
-  // buildDiagToggle in src/display/widgets/diagToggle.ts) is greyed out and
-  // that clicking it changes nothing.
+  // confirm that, and that no widget controls it (the diag toggle was removed).
   const frontDiagDisplay = () => page.evaluate(() => [...new Set([...document.querySelectorAll("#front-slices .diag-squares")]
     .map((g) => g.getAttribute("display")))].join(","));
   const sampleDiagColors = () => page.$$eval("#front-slices .diag-squares polygon", (els) => {
@@ -163,12 +142,6 @@ try {
     return [...set];
   });
 
-  // Clicks the middle of the toggle's button by position: while inactive it
-  // has no click target.
-  const clickDiagToggle = async () => {
-    const r = await page.locator("#diag-toggle > rect").first().boundingBox();
-    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
-  };
   const diagDisplayBefore = await frontDiagDisplay();
   console.log(`diag overlay display (default): ${diagDisplayBefore}`);
   if (diagDisplayBefore !== "inline") {
@@ -176,19 +149,11 @@ try {
     exitCode = 1;
   }
 
-  await clickDiagToggle();
-  const diagDisplayAfter = await frontDiagDisplay();
   const diagColors = await sampleDiagColors();
-  const diagWidget = await page.locator("#diag-toggle").evaluate((g) => ({
-    opacity: Number(g.getAttribute("opacity") ?? 1),
-    label: g.querySelector('text[dominant-baseline="central"]').textContent,
-    targets: g.querySelectorAll('rect[style*="cursor: pointer"]').length,
-  }));
-  console.log(`diag overlay display (after clicking the inactive toggle): ${diagDisplayAfter}; widget ${JSON.stringify(diagWidget)}`);
+  const diagToggles = await page.locator("#diag-toggle").count();
   console.log("diag square colors (hex):", diagColors.join(" | ") || "(none)");
-  if (diagDisplayAfter !== "inline" || diagColors.length === 0
-      || diagWidget.opacity >= 1 || diagWidget.label !== "ON" || diagWidget.targets !== 0) {
-    console.error("FAIL: the diag toggle should be greyed out, read ON and ignore clicks");
+  if (diagColors.length === 0 || diagToggles !== 0) {
+    console.error("FAIL: the diag overlay should have colored squares, and there should be no diag toggle widget");
     exitCode = 1;
   }
 
@@ -202,9 +167,9 @@ try {
   // should show only that view's group, keep the selected cell but reset
   // the other displayState fields to the view's initial state
   // (initDisplayStates in src/display/displayState.ts; checked through the
-  // cell indicator cube and diag toggle), and move no widget. Its piece
-  // icons must be the same size as the other views', and the diag toggle
-  // must show its own overlay in the same colors as Front's at startup.
+  // cell display), and move no widget. Its piece icons must be the
+  // same size as the other views', and its own diag overlay must be shown in
+  // the same colors as Front's at startup.
   const viewRows = page.locator('#view-option rect[style*="cursor: pointer"]');
   const sceneDisplay = () => page.evaluate(() => Object.fromEntries(
     ["front-view", "side-view", "top-view", "not-implemented"].map((id) =>
@@ -212,7 +177,7 @@ try {
   const showsOnly = (display, id) =>
     Object.entries(display).every(([k, v]) => v === (k === id ? "inline" : "none"));
   const widgetBoxes = () => page.evaluate(() =>
-    ["cell-indicator-cube", "diag-toggle", "view-option", "view-mode-picker"].map((id) => {
+    ["cell-display", "view-option", "view-mode-picker"].map((id) => {
       const r = document.getElementById(id).getBoundingClientRect();
       // Position only: sizes can change with content, which isn't a move.
       return `${id}:${r.x.toFixed(1)},${r.y.toFixed(1)}`;
@@ -222,7 +187,6 @@ try {
     const r = document.querySelector(sel).getBoundingClientRect();
     return `${r.width.toFixed(1)}x${r.height.toFixed(1)}`;
   }, sel);
-  const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
   // The slabs' edges along the ranks run 30 degrees down to the right, those
   // along the files 30 degrees up to the right, those along the levels
   // vertical.
@@ -405,19 +369,21 @@ try {
   };
 
   // displayState isn't shown on the page, so it's checked through the
-  // widgets that show it (the cell indicator cube's highlights and the diag toggle); `view` and `perspective` in `expected` aren't
-  // checked here (the view is checked by which group sceneDisplay shows).
+  // widget that shows it (the cell display). `view`,
+  // `perspective` and `show3dDiagonals` in `expected` aren't checked here (the
+  // view is checked by which group sceneDisplay shows, the diagonals by the
+  // views' diag overlays).
   const checkState = async (name, expected) => {
     const shown = {
       level: await shownValue("level"), rank: await shownValue("rank"),
-      file: await shownValue("file"), diag: await diagLabel.textContent(),
+      file: await shownValue("file"),
     };
     const wantShown = {
       level: String(expected.level), rank: String(expected.rank),
-      file: String(expected.file), diag: expected.show3dDiagonals ? "ON" : "OFF",
+      file: String(expected.file),
     };
     const ok = JSON.stringify(shown) === JSON.stringify(wantShown);
-    console.log(`${name}: widgets level ${shown.level}, rank ${shown.rank}, file ${shown.file}, diag ${shown.diag}`);
+    console.log(`${name}: widgets level ${shown.level}, rank ${shown.rank}, file ${shown.file}`);
     if (!ok) {
       console.error(`FAIL: ${name} expected widgets ${JSON.stringify(wantShown)}`);
       exitCode = 1;
@@ -458,8 +424,7 @@ try {
   const EMPTY_CELL = { empty: true, color: null, letter: null, name: null, icon: false };
   await checkCell("rank/file before", { coords: "2, 4, 1", values: "2,4,1", ...EMPTY_CELL, diag: "#b300b3" });
 
-  // The indicator cube's RANK and FILE numerals change only their own displayState
-  // field. At this point the cell is at level 2 with diagonals on.
+  // The plane pickers change only their own displayState field. At this point the cell is at level 2 with diagonals on.
   await pick("rank", 5);
   await pick("file", 2);
   await checkState("rank 5, file 2", { ...FRONT_INIT, level: 2, show3dDiagonals: true, rank: 5, file: 2 });
@@ -474,30 +439,26 @@ try {
 
   // The widgets form one column right of the separator line, centered on
   // one vertical line: the cell display at the top, the view selector +
-  // view mode picker + diag toggle row halfway down the page, the cell indicator cube at the
-  // bottom. None overlap.
+  // view mode picker row halfway down the page. None overlap.
   const column = await page.evaluate(() => {
     const box = (id) => document.getElementById(id).getBoundingClientRect();
-    const c = box("cell-display"), v = box("view-option"), d = box("diag-toggle"), m = box("view-mode-picker");
-    const p = box("cell-indicator-cube");
-    const ids = ["cell-display", "view-option", "diag-toggle", "view-mode-picker", "cell-indicator-cube"];
+    const c = box("cell-display"), v = box("view-option"), m = box("view-mode-picker");
+    const ids = ["cell-display", "view-option", "view-mode-picker"];
     const overlaps = ids.flatMap((a, i) => ids.slice(i + 1).filter((b) => {
       const x = box(a), y = box(b);
       return x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
     }).map((b) => `${a}/${b}`));
     return {
-      cellCenter: (c.left + c.right) / 2, rowCenter: (v.left + d.right) / 2,
-      indicatorCenter: (p.left + p.right) / 2,
-      cellBottom: c.bottom, rowTop: Math.min(v.top, d.top, m.top), rowBottom: Math.max(v.bottom, d.bottom, m.bottom),
-      indicatorTop: p.top, diagCenterY: d.y + d.height / 2, pageCenterY: window.innerHeight / 2,
-      left: Math.min(c.left, v.left, p.left), overlaps,
+      cellCenter: (c.left + c.right) / 2, rowCenter: (v.left + m.right) / 2,
+      cellBottom: c.bottom, rowTop: Math.min(v.top, m.top), rowBottom: Math.max(v.bottom, m.bottom),
+      modeCenterY: m.y + m.height / 2, pageCenterY: window.innerHeight / 2,
+      left: Math.min(c.left, v.left), overlaps,
     };
   });
-  console.log(`widget column: centers cell display ${column.cellCenter.toFixed(1)}, row ${column.rowCenter.toFixed(1)}, indicator cube ${column.indicatorCenter.toFixed(1)}; diag toggle center y ${column.diagCenterY.toFixed(1)} (page ${column.pageCenterY}); overlaps ${JSON.stringify(column.overlaps)}`);
-  if (Math.abs(column.cellCenter - column.indicatorCenter) > 1 || Math.abs(column.rowCenter - column.indicatorCenter) > 1
-      || column.cellBottom > column.rowTop || column.rowBottom > column.indicatorTop
-      || Math.abs(column.diagCenterY - column.pageCenterY) > 5 || column.overlaps.length) {
-    console.error("FAIL: cell display, selector/toggle row and cell indicator cube should be stacked top to bottom on one center line, the row halfway down the page, none overlapping");
+  console.log(`widget column: centers cell display ${column.cellCenter.toFixed(1)}, row ${column.rowCenter.toFixed(1)}; view mode picker center y ${column.modeCenterY.toFixed(1)} (page ${column.pageCenterY}); overlaps ${JSON.stringify(column.overlaps)}`);
+  if (Math.abs(column.cellCenter - column.rowCenter) > 1 || column.cellBottom > column.rowTop
+      || Math.abs(column.modeCenterY - column.pageCenterY) > 5 || column.overlaps.length) {
+    console.error("FAIL: the cell display and the selector/picker row should be stacked top to bottom on one center line, the row halfway down the page, none overlapping");
     exitCode = 1;
   }
 
@@ -520,42 +481,36 @@ try {
   }
 
   // The view selector sits just left of the view mode picker, centered on
-  // the same height as the diag toggle.
+  // the same height.
   const viewPlacement = await page.evaluate(() => {
     const v = document.getElementById("view-option").getBoundingClientRect();
     const m = document.getElementById("view-mode-picker").getBoundingClientRect();
-    const d = document.getElementById("diag-toggle").getBoundingClientRect();
-    return { gap: m.left - v.right, centerY: v.y + v.height / 2, diagCenterY: d.y + d.height / 2 };
+    return { gap: m.left - v.right, centerY: v.y + v.height / 2, modeCenterY: m.y + m.height / 2 };
   });
-  console.log(`view option: gap to view mode picker ${viewPlacement.gap.toFixed(1)}, center y ${viewPlacement.centerY.toFixed(1)} (diag toggle ${viewPlacement.diagCenterY.toFixed(1)})`);
+  console.log(`view option: gap to view mode picker ${viewPlacement.gap.toFixed(1)}, center y ${viewPlacement.centerY.toFixed(1)} (view mode picker ${viewPlacement.modeCenterY.toFixed(1)})`);
   if (viewPlacement.gap <= 0 || viewPlacement.gap > 30
-      || Math.abs(viewPlacement.centerY - viewPlacement.diagCenterY) > 5) {
-    console.error("FAIL: view option should sit just left of the view mode picker, centered on the diag toggle's height");
+      || Math.abs(viewPlacement.centerY - viewPlacement.modeCenterY) > 5) {
+    console.error("FAIL: view option should sit just left of the view mode picker, centered on its height");
     exitCode = 1;
   }
 
-  // The view mode picker sits just left of the diag toggle, centered on the
-  // same height, captioned "View Mode", offering closed, open and active, with
+  // The view mode picker is captioned "View Mode", offering closed, open and active, with
   // closed selected. Picking open highlights it
   // without changing the view shown or moving any widget, and keeps it
   // across view changes; picking closed puts it back.
   const modeInfo = () => page.evaluate(() => {
     const g = document.getElementById("view-mode-picker");
-    const r = g.getBoundingClientRect();
-    const d = document.getElementById("diag-toggle").getBoundingClientRect();
     const texts = [...g.querySelectorAll("text")];
     const options = texts.slice(1);
     return {
       caption: texts[0].textContent, options: options.map((t) => t.textContent).join(","),
       selected: options.filter((t) => t.getAttribute("opacity") === "1").map((t) => t.textContent).join(","),
-      gap: d.left - r.right, centerY: r.y + r.height / 2, diagCenterY: d.y + d.height / 2,
     };
   });
   const mode = await modeInfo();
   console.log(`view mode picker: ${JSON.stringify(mode)}`);
-  if (mode.caption !== "View Mode" || mode.options !== "closed,open,active" || mode.selected !== "closed"
-      || mode.gap <= 0 || mode.gap > 30 || Math.abs(mode.centerY - mode.diagCenterY) > 5) {
-    console.error("FAIL: view mode picker should be captioned View Mode, offer closed, open and active with closed selected, and sit just left of the diag toggle at the same height");
+  if (mode.caption !== "View Mode" || mode.options !== "closed,open,active" || mode.selected !== "closed") {
+    console.error("FAIL: view mode picker should be captioned View Mode, offer closed, open and active with closed selected");
     exitCode = 1;
   }
   const modeBoxesBefore = await widgetBoxes();
@@ -699,7 +654,7 @@ try {
     }), prefix);
     const start = expected[field];
     const atStart = await planeInfo();
-    await pick(field, start + (start < PICKER_ORDER[field].length ? 1 : -1));
+    await pick(field, start + (start < FIELD_MAX[field] ? 1 : -1));
     const moved = await planeInfo();
     let emptyPieces = null;
     if (prefix === "front") {
@@ -717,8 +672,7 @@ try {
       exitCode = 1;
     }
 
-    // Diagonals carried in on, so the overlay is already shown, and
-    // clicking the inactive toggle must leave it shown.
+    // Diagonals carried in on, so the overlay is already shown.
     const viewDiag = () => page.evaluate((prefix) => {
       const gs = [...document.querySelectorAll(`#${prefix}-slices [data-flat] .diag-squares`)];
       const rects = gs.flatMap((g) => [...g.querySelectorAll("polygon")]);
@@ -729,13 +683,11 @@ try {
     if (prefix === "front") await checkCell("front, diagonals on", { diag: "#b300b3" });
     await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-diag-on.png`) });
     console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-diag-on.png`)}`);
-    await clickDiagToggle();
-    const diagAfter = await viewDiag();
-    console.log(`${prefix} diag overlay: ${diagOn.display} -> ${diagAfter.display}; ${diagOn.count} squares; colors ${diagOn.colors.join(" | ")}`);
-    if (diagOn.display !== "inline" || diagAfter.display !== "inline"
+    console.log(`${prefix} diag overlay: ${diagOn.display}; ${diagOn.count} squares; colors ${diagOn.colors.join(" | ")}`);
+    if (diagOn.display !== "inline"
         || diagOn.count !== cells
         || JSON.stringify([...diagOn.colors].sort()) !== JSON.stringify([...diagColors].sort())) {
-      console.error(`FAIL: ${label} should show its carried-over diag squares in Front's colors, and clicking the inactive toggle should leave them shown`);
+      console.error(`FAIL: ${label} should show its carried-over diag squares in Front's colors`);
       exitCode = 1;
     }
 
@@ -793,7 +745,7 @@ try {
         rightOfGrid: g.getBoundingClientRect().left > unionBox(gridSel).right,
       };
     }, { pickerSel, gridSel: `#${prefix}-slices [data-plane] .checkers` });
-    const max = PICKER_ORDER[field].length;
+    const max = FIELD_MAX[field];
     const wantNumerals = Array.from({ length: max }, (_, i) => String(max - i)).join("");
     const info = await pickerInfo();
     console.log(`${prefix} plane picker: ${JSON.stringify(info)}`);

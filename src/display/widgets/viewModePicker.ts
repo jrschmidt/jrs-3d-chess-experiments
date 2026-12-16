@@ -6,7 +6,7 @@ import { TEXT_STYLE, makePanelRect, makeHitRect, emitDisplayChange } from './wid
 // Picker for how the views are drawn (displayState's viewMode): a "View
 // Mode" caption above a stack of options, anchored so its right edge sits
 // at anchorRightX and its vertical midpoint at anchorCenterY (the caller
-// puts it between the view selector and the diag toggle).
+// puts it just right of the view selector).
 //
 // The picker keeps its own selected option and fires a "viewMode"
 // display-change event (see emitDisplayChange) whenever a different option

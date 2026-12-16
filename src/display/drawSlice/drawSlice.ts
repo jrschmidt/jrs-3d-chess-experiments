@@ -576,8 +576,7 @@ const buildSliceView = (config, bbox, state) => {
         x1: a.x, y1: a.y, x2: b.x, y2: b.y, ...attrs,
       }));
       // Clicking a square (or the side face of an edge cell) selects its
-      // cell: one display-change per field, handled like the cell indicator
-      // cube's. In a slab other than the selected one it selects only that
+      // cell: one display-change per field. In a slab other than the selected one it selects only that
       // slab's plane instead. Fired from the view's root, which stays in the
       // scene while a plane change rebuilds the slices.
       const selectOnClick = (target, col, row) => target.addEventListener("click", () => {

@@ -55,34 +55,28 @@ CWD. It:
    real starting position, so they don't depend on `DEFAULT_LAYOUT` in
    `src/gameState/gameState.ts`), waits for `#front-slices .checkers polygon`, and
    screenshots to `<outDir>/screenshot.png`. Confirms the app starts in
-   Front View (`#front-view` shown) at cell 3,1,3, then picks cell 1,4,1 in
-   the cell indicator cube, where the checks below start.
-3. Clicks level 2 in the cell indicator cube (`#cell-indicator-cube`, bottom right) and
-   confirms the highlighted LEVEL numeral moves (`1 -> 2`). Confirms the
-   indicator cube's highlight counts at cells 2,4,1, then 5,4,1 (picks level
-   5) and 2,4,2 (picks level 2, file 2), then picks file 1 again: the
-   selected level's squares in green (`#339933` / `#336633`), rank's in red
-   (`#993333` / `#663333`), file's in blue (`#333399` / `#333366`), squares
-   on two of them in `#999933` (level+rank), `#339999` (level+file) or
-   `#993399` (rank+file), and the selected cell, when on the surface, in
-   `#ff8000`; screenshots `screenshot-level2.png`.
+   Front View (`#front-view` shown) at cell 3,1,3, then picks cell 1,4,1,
+   where the checks below start. The driver picks a coordinate with the plane
+   picker of the view that has it (Front: rank, Top: level, Side: file),
+   switching views and back, and reads the cell from the cell display.
+   Confirms there is no cell indicator cube (removed, see
+   `docs/removed-widgets.md`).
+3. Picks level 2 and confirms the cell display's level changes (`1 -> 2`);
+   screenshots `screenshot-level2.png`.
 4. Confirms Front View's diagonal overlay (`#front-slices .diag-squares`) starts shown (diagonals
-   default to ON), confirms the diag toggle (inactive for now) is greyed out, reads
-   ON and has no click target, that clicking it leaves the overlay shown,
-   and prints the overlay's distinct stroke colors;
+   default to on) with colored squares, that there is no diag toggle widget
+   (`#diag-toggle`, removed), and prints the overlay's distinct stroke colors;
    screenshots `screenshot-diag-on.png`.
-5. Clicks rank 5 and file 2 in the cell indicator cube, confirming its highlights
-   show only `rank` (4 -> 5) and `file` (1 -> 2) changed, then file 1.
+5. Picks rank 5 and file 2, confirming the cell display
+   shows only `rank` (4 -> 5) and `file` (1 -> 2) changed, then file 1.
    Checks the cell display (`#cell-display`, top of the widget column) shows the focus
    cell: first an empty cell with its diag color, then, after clicking rank
    8, the black Triton at 2,8,1 (screenshots `screenshot-cell-black.png`).
    Confirms the widgets form one column, all centered on the same vertical
    line: the cell display at the top, the view-option widget + view mode
-   picker + diag toggle row (diag toggle halfway down the page) in the middle, the cell indicator
-   cube at the bottom, none overlapping; that the view-option widget sits
-   just left of the view mode picker, centered on the diag toggle's height;
-   that the view mode picker (`#view-mode-picker`) sits just left of the
-   diag toggle at the same height, is captioned "View Mode", offers closed, open and active with closed selected, and that clicking open
+   picker row (halfway down the page) below it, not overlapping; that the view-option widget sits
+   just left of the view mode picker, centered on its height;
+   that the view mode picker (`#view-mode-picker`) is captioned "View Mode", offers closed, open and active with closed selected, and that clicking open
    (`[data-value="open"]`) highlights it without changing the view or moving
    a widget (screenshot `screenshot-view-mode-open.png`), that open stays
    selected after switching to Top View and back to Front View (the view
@@ -103,18 +97,14 @@ CWD. It:
    views' size, and that its grid and plane picker are left
    of the separator line. In Front it also checks that the cell display
    still shows the Triton at 2,8,1 and its diag color (diagonals carry
-   over). Confirms the cell indicator cube still highlights 2/8/1 and the diag
-   toggle is still ON (the cell and the diagonals carry over; the other
-   fields reset to the view's initial state; displayState isn't shown on the
-   page, so the widgets are the check). Screenshots `screenshot-<front|top|side>-view.png`. Each
+   over). Confirms the cell display still shows 2,8,1 (the cell carries over). Screenshots `screenshot-<front|top|side>-view.png`. Each
    view shows the plane at its own field (Front: rank, Top: level, Side:
    file), so it then picks that field one step over and back, confirming
    the first square's checker color flips and returns and the piece count
    returns; in Front it also picks rank 3 (an empty rank), confirming no
    pieces are drawn (screenshots `screenshot-front-rank3.png`). Then confirms
    the view's `.diag-squares` group is already shown, one square per cell
-   in the same colors as Front's overlay at startup (screenshots `screenshot-<view>-diag-on.png`),
-   then clicks the inactive diag toggle, confirming the diagonals stay shown. Then clicks one square
+   in the same colors as Front's overlay at startup (screenshots `screenshot-<view>-diag-on.png`). Then clicks one square
    in the flat slice (Front 4,3; Top 2,7; Side 3,4), confirming nothing
    changes: for now the flat slice ignores clicks (screenshots
    `screenshot-<view>-clicked.png`).
@@ -219,66 +209,62 @@ Sample output from a real run:
 ```
 start: view front-view; cell 3,1,3
 focus level: 1 -> 2
-indicator cube highlights at 2,4,1: L 4, R 4, F 39, LR 0, LF 8, RF 5, LRF 1
-indicator cube highlights at 5,4,1: L 32, R 0, F 32, LR 4, LF 15, RF 4, LRF 2
-indicator cube highlights at 2,4,2: L 11, R 8, F 11, LR 1, LF 1, RF 1, LRF 0
 diag overlay display (default): inline
-diag overlay display (after clicking the inactive toggle): inline; widget {"opacity":0.35,"label":"ON","targets":0}
 diag square colors (hex): #b34100 | #178217 | #b300b3 | #1953ff
 cell display (rank/file before): {"coords":"2, 4, 1","values":"2,4,1","empty":true,"color":null,"letter":null,"name":null,"icon":false,"diag":"#b300b3"}
-rank 5, file 2: widgets level 2, rank 5, file 2, diag ON
-file 1: widgets level 2, rank 5, file 1, diag ON
+rank 5, file 2: widgets level 2, rank 5, file 2
+file 1: widgets level 2, rank 5, file 1
 cell display (black Triton at 2,8,1): {"coords":"2, 8, 1","values":"2,8,1","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
-widget column: centers cell display 1187.1, row 1187.1, indicator cube 1187.0; diag toggle center y 500.2 (page 500); overlaps []
-separator: {"x":997.089599609375,"top":95.33112335205078,"bottom":904.6689529418945,"stroke":"rgba(255,255,255,0.25)","width":"1","viewsRight":974.1697540283203}; widget column left 1019.9
-view option: gap to view mode picker 15.2, center y 500.0 (diag toggle 500.2)
-view mode picker: {"caption":"View Mode","options":"closed,open,active","selected":"closed","gap":15.2042236328125,"centerY":500.0816650390625,"diagCenterY":500.2436981201172}
+widget column: centers cell display 1198.0, row 1198.0; view mode picker center y 500.2 (page 500); overlaps []
+separator: {"x":1019.2274780273438,"top":86.34646606445312,"bottom":913.6535949707031,"stroke":"rgba(255,255,255,0.25)","width":"1","viewsRight":1002.1288757324219}; widget column left 1042.5
+view option: gap to view mode picker 15.5, center y 500.0 (view mode picker 500.2)
+view mode picker: {"caption":"View Mode","options":"closed,open,active","selected":"closed"}
 view mode open: selected open; front shown true; widgets unmoved true
 view mode after view changes: top open, front open
 front: display {"front-view":"inline","side-view":"none","top-view":"none","not-implemented":"none"}
-front: separator x 997.1, grid/plane picker right 974.2
-front: 25 cells, 25 pieces; icon size 33.0x33.0; widgets unmoved: true
+front: separator x 1019.2, grid/plane picker right 995.9
+front: 25 cells, 25 pieces; icon size 6.7x6.7; widgets unmoved: true
 cell display (front: black Triton at 2,8,1, carried): {"coords":"2, 8, 1","values":"2,8,1","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
-front after switching: widgets level 2, rank 8, file 1, diag ON
+front after switching: widgets level 2, rank 8, file 1
 front plane (rank): fill #808080 -> #333333 -> #808080; pieces 25 -> 25 (rank 3: 0) -> 25
 cell display (front, diagonals on): {"coords":"2, 8, 1","values":"2,8,1","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
-front diag overlay: inline -> inline; 25 squares; colors #b34100 | #178217 | #b300b3 | #1953ff
-front after clicking square 4,3: widgets level 3, rank 8, file 4, diag ON
+front diag overlay: inline; 25 squares; colors #b34100 | #178217 | #b300b3 | #1953ff
+front after clicking square 4,3: widgets level 3, rank 8, file 4
 cell display (front clicked): {"coords":"3, 8, 4","values":"3,8,4","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#178217"}
-front after clicking the carried cell: widgets level 2, rank 8, file 1, diag ON
-front: titles shown ["Front View"]; title bottom 156.3, grid top 317.8
-front subtitle: {"text":"Rank 8","top":156.7124786376953,"bottom":185.7124481201172,"titleBottom":156.3041534423828,"gridTop":317.7569580078125}
+front after clicking the carried cell: widgets level 2, rank 8, file 1
+front: titles shown ["Front View"]; title bottom 149.5, grid top 386.7
+front subtitle: {"text":"Rank 8","top":149.62355041503906,"bottom":178.62356567382812,"titleBottom":149.54006958007812,"gridTop":386.7346496582031}
 front plane picker: {"numerals":"87654321","selected":"8","highlights":1,"caption":"RANK","captionRotate":true,"rightOfGrid":true}
-front after plane picker up: widgets level 2, rank 8, file 1, diag ON
-front after plane picker down: widgets level 2, rank 7, file 1, diag ON
-front after plane picker numeral 1: widgets level 2, rank 1, file 1, diag ON
-front after plane picker back to 8: widgets level 2, rank 8, file 1, diag ON
+front after plane picker up: widgets level 2, rank 8, file 1
+front after plane picker down: widgets level 2, rank 7, file 1
+front after plane picker numeral 1: widgets level 2, rank 1, file 1
+front after plane picker back to 8: widgets level 2, rank 8, file 1
 front flat slice: row dy 0.00, column dx 0.00, height/width 1.000 (want 1.000)
 front open (rank 8 selected): 225 squares in 8 slices; widths 73.4 73.4 73.4 73.4 73.4 73.4 73.4 73.4 (equal true); separate true; axis 20.00 deg; slice tilts ok true; 125 pieces (all 100); subtitle b...
 front open (rank 8 selected) slabs: 80 edge polygons; clear of each other true
-front open (rank 8 selected) halo: margins 7.81 7.81 7.81 7.81 (cell 15.61)
-front open (rank 8 selected) placement: title y -711.6 (top view -711.6); picker center 392.1, row 195.9..588.2
-front open (rank 8 selected) flat halo: margins 7.81 7.81 7.81 7.81
+front open (rank 8 selected) halo: margins 8.47 8.47 8.47 8.47 (cell 16.94)
+front open (rank 8 selected) placement: title y -711.6 (top view -711.6); picker center 485.5, row 189.2..781.8
+front open (rank 8 selected) flat halo: margins 5.60 5.60 5.60 5.60
 front open (rank 8 selected) flat slice: 25 squares; 280.0 x 280.0; row line 0.00 deg, column dx 0.00; left -526.2 (row -526.2); below the row true; 25 pieces (rank 8's slice 25)
-front open after clicking rank 5's (small) slice: widgets level 2, rank 5, file 1, diag ON
+front open after clicking rank 5's (small) slice: widgets level 2, rank 5, file 1
 front open (rank 5 selected): 225 squares in 8 slices; widths 73.4 73.4 73.4 73.4 73.4 73.4 73.4 73.4 (equal true); separate true; axis 20.00 deg; slice tilts ok true; 100 pieces (all 100); subtitle b...
 front open (rank 5 selected) slabs: 80 edge polygons; clear of each other true
-front open (rank 5 selected) halo: margins 7.81 7.81 7.80 7.81 (cell 15.61)
-front open (rank 5 selected) placement: title y -711.6 (top view -711.6); picker center 392.1, row 195.9..588.2
-front open (rank 5 selected) flat halo: margins 7.81 7.81 7.81 7.81
+front open (rank 5 selected) halo: margins 8.47 8.48 8.48 8.47 (cell 16.94)
+front open (rank 5 selected) placement: title y -711.6 (top view -711.6); picker center 485.5, row 189.2..781.8
+front open (rank 5 selected) flat halo: margins 5.60 5.60 5.60 5.60
 front open (rank 5 selected) flat slice: 25 squares; 280.0 x 280.0; row line 0.00 deg, column dx 0.00; left -526.2 (row -526.2); below the row true; 0 pieces (rank 5's slice 0)
-front open after clicking rank 5's (haloed) slice: widgets level 3, rank 5, file 3, diag ON
-front open after clicking the flat slice's square 4,2: widgets level 2, rank 5, file 4, diag ON
-front back in open, carried cell restored: widgets level 2, rank 8, file 1, diag ON
-front closed: spacing 15.6 (cell 15.6); {"closed":true,"static":true,"fixed":true,"centered":true,"complete":true,"flatClear":true}
-front closed after clicking rank 4's side face: widgets level 2, rank 4, file 1, diag ON
-front closed, rank restored: widgets level 2, rank 8, file 1, diag ON
+front open after clicking rank 5's (haloed) slice: widgets level 3, rank 5, file 3
+front open after clicking the flat slice's square 4,2: widgets level 2, rank 5, file 4
+front back in open, carried cell restored: widgets level 2, rank 8, file 1
+front closed: spacing 16.9 (cell 16.9); {"closed":true,"static":true,"fixed":true,"centered":true,"complete":true,"flatClear":true}
+front closed after clicking rank 4's side face: widgets level 2, rank 4, file 1
+front closed, rank restored: widgets level 2, rank 8, file 1
 front active: spacing closed 15.6 (cell 15.6), at f 0.39 50.4, open 104.9 (open mode 104.9); halo opacity 0/0/1/0; phases at expand 857, open 2048, contract 7052, closed 7348 ms; {"closed":true,"midwa...
 front open: phase static, after 1500 ms static (still open true); back in active: phase closed
 top: ... (the same checks; 40 cells, 20 pieces; level 2)
 side: ... (the same checks; 40 cells, 20 pieces; file 1)
 display after re-selecting front: {"front-view":"inline","side-view":"none","top-view":"none","not-implemented":"none"}
-front after switching back: widgets level 2, rank 8, file 1, diag ON
+front after switching back: widgets level 2, rank 8, file 1
 no console errors
 ```
 
@@ -308,11 +294,6 @@ No test suite exists in this repo.
   `fill: rgba(255,255,255,0.001)` (nearly invisible, intentionally) and
   `style="cursor: pointer"` — that inline style is the only reliable
   selector, scoped by the widget's group id:
-  - `#cell-indicator-cube-level`, `#cell-indicator-cube-rank`, `#cell-indicator-cube-file`: one
-    per numeral, in drawn order (level 5..1, rank 8..1, file 1..5). The
-    selected numeral's `<text>` has `opacity="1"`, the others `0.6`.
-  - `#diag-toggle`: none while it's inactive (`enabled: false` in `scene.ts`);
-    a single match when enabled.
   - `#view-option`: one per row, in order Front, Top, Side.
 - **The view groups are toggled via `display`.** The SVG's view groups
   (`#front-view`, `#top-view`, `#side-view`, `#not-implemented`)
