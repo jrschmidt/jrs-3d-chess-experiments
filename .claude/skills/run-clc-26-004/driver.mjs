@@ -606,8 +606,8 @@ try {
     return { shown: titles.map((el) => el.textContent),
       bottom: t?.getBoundingClientRect().bottom, gridTop };
   });
-  // Clicks the center of a view's flat slice's square with the mouse, so a piece
-  // icon drawn over it must let the click through to the square.
+  // Clicks the center of a view's flat slice's square with the mouse (for now
+  // the flat slice ignores clicks).
   const clickSquare = async (prefix, cols, col, row) => {
     const center = await page.evaluate(({ prefix, i }) => {
       const r = document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`)[i].getBoundingClientRect();
@@ -719,21 +719,16 @@ try {
       exitCode = 1;
     }
 
-    // Clicking a square selects its cell (all three fields) without moving
-    // the plane shown; clicking the carried cell's square (a piece, so the
-    // click must pass through its icon) puts the selection back.
-    const { level, rank, file } = clickAt.cell;
+    // The flat slice ignores clicks for now (selecting a cell by clicking a
+    // slab's square is checked in open, below).
     await clickSquare(prefix, cols, clickAt.col, clickAt.row);
-    await checkState(`${prefix} after clicking square ${clickAt.col},${clickAt.row}`, { ...expected, ...clickAt.cell });
-    await checkCell(`${prefix} clicked`, { coords: `${level}, ${rank}, ${file}`, values: `${level},${rank},${file}` });
+    await checkState(`${prefix} after clicking the flat slice's square ${clickAt.col},${clickAt.row} (no change)`, expected);
     if (!showsOnly(await sceneDisplay(), `${prefix}-view`)) {
       console.error(`FAIL: clicking a square in ${label} changed the view`);
       exitCode = 1;
     }
     await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-clicked.png`) });
     console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-clicked.png`)}`);
-    await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
-    await checkState(`${prefix} after clicking the carried cell`, expected);
 
     // The view's title sits above its grid, and is the only title shown.
     const title = await shownTitles();
@@ -827,7 +822,7 @@ try {
       // first) and then the selected plane flat (a 6th group, `data-flat`),
       // each slab with 13 edge polygons. Top: slanted slabs stacked top to
       // bottom, left-aligned (5 rank-1 faces, 8 file-1 faces); the flat
-      // slice in the lower left, upright, 5 wide and 8 tall. Side: as in
+      // slice in the lower right, upright, 5 wide and 8 tall. Side: as in
       // the cube, files 5..1 from the upper right down to the lower left,
       // each next slab lower and to the left (8 top faces, 5 rank-1 faces);
       // the row at the left, the flat slice in the lower right, 8 wide and 5
@@ -837,9 +832,8 @@ try {
       // The subtitle is above everything, the plane picker right of the row
       // and left of the separator. Pieces: every piece, plus the selected
       // plane's again in the flat slice. Clicking a square in another
-      // plane's slice selects only that plane; in the selected slice or the
-      // flat slice it selects the cell. See checkModes for the
-      // other modes.
+      // plane's slice selects only that plane; in the selected slice
+      // it selects the cell. See checkModes for the other modes.
       const sepX = (await separatorInfo()).x;
       const topInfo = () => page.evaluate(({ prefix, cornerIndex }) => {
         const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
@@ -901,12 +895,12 @@ try {
       const selected = row[5 - expected[field]];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
-      // Top's flat slice is at the left edge, upright; Side's is right
-      // of the row (which starts left of it), wider than tall.
-      const rowLeft = Math.min(...row.map((b) => b.left)), rowRight = Math.max(...row.map((b) => b.right));
-      const flatPlace = isTop
-        ? flat.left <= rowLeft + 1 && flat.bottom - flat.top > flat.right - flat.left
-        : flat.right > rowRight && rowLeft < flat.left && flat.right - flat.left > flat.bottom - flat.top;
+      // The flat slice is in the lower right: past the row's right end,
+      // reaching at least as low, left of the separator. Top's is taller
+      // than wide, Side's wider than tall.
+      const rowRight = Math.max(...row.map((b) => b.right)), rowBottom = Math.max(...row.map((b) => b.bottom));
+      const flatPlace = flat.right > rowRight && flat.bottom >= rowBottom - 1 && flat.right < sepX
+        && (flat.bottom - flat.top > flat.right - flat.left) === isTop;
       // The flat slice's top left square (rank 8; Top: file 1, Side: level 5).
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
@@ -942,7 +936,7 @@ try {
       };
       console.log(`${prefix} open: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; flat gap ${flatGap.toFixed(1)}; picker gap ${pickerGap.toFixed(1)}, arrow top ${t.pickerArrowTop.toFixed(1)} (slab ${row[0].top.toFixed(1)}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 45 degrees"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
+        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 45 degrees"}), the selected one haloed, the selected ${field} flat at the lower right, title above and picker right`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-open.png`) });
@@ -963,9 +957,13 @@ try {
       const haloMoved = hm && hm.left < b0.left && hm.right > b0.right && hm.top < b0.top && hm.bottom > b0.bottom;
       await clickIn(0, clickAt.col, clickAt.row);
       await checkState(`${prefix} open after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, [field]: 5 });
+      const { level, rank, file } = { ...clickAt.cell, [field]: 5 };
+      await checkCell(`${prefix} open clicked`, { coords: `${level}, ${rank}, ${file}`, values: `${level},${rank},${file}` });
       await page.locator(`#${prefix}-plane-picker [data-value="${expected[field]}"]`).click();
-      await clickIn(5, carriedAt.col, carriedAt.row);
-      await checkState(`${prefix} open after clicking the carried cell in the flat slice`, expected);
+      // The carried cell's square holds a piece, so the click must pass
+      // through its icon.
+      await clickIn(5 - expected[field], carriedAt.col, carriedAt.row);
+      await checkState(`${prefix} open after clicking the carried cell in the selected slice`, expected);
       if (!haloMoved) {
         console.error(`FAIL: ${label} in open should move the halo to ${field} 5's slice when it is picked`);
         exitCode = 1;
@@ -984,13 +982,11 @@ try {
       // (the cell's level and file stay), moving the halo to its slice;
       // clicking a square in the haloed slice selects that cell. After the row
       // (squares 200..224), the selected rank is also drawn flat: a square
-      // grid in the lower left corner, left-aligned with the row and below
-      // every slice it shares x with, with that rank's pieces (so the view
-      // draws every piece plus the selected rank's again); clicking it
-      // selects a cell. Each row slice is a slab one cell thick: 10 edge
+      // grid, a thumbnail in the lower right corner, clear of the row, with
+      // that rank's pieces (so the view draws every piece plus the selected
+      // rank's again); for now it ignores clicks. Each row slice is a slab one cell thick: 10 edge
       // polygons (5 top, 5 left) per slice in #front-edges, only exploded,
-      // reaching up and left of its face but not into the previous slice; the
-      // flat slice is left-aligned with the first slab's back edge.
+      // reaching up and left of its face but not into the previous slice.
       const exploded = () => page.evaluate(() => {
         const polys = [...document.querySelectorAll("#front-slices .checkers polygon")];
         const pts = polys.map((p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number)));
@@ -1037,7 +1033,7 @@ try {
           slicePieces: slices.map(inBox),
           pieces: document.querySelectorAll("#front-slices .pieces > g").length,
           subtitleBottom: box("front-subtitle").bottom, checkersTop: unionBox("#front-slices .checkers").top,
-          checkersRight: unionBox("#front-slices .checkers").right, pickerLeft: box("front-plane-picker").left,
+          checkersRight: unionBox("#front-slices .slice[data-plane] .checkers").right, pickerLeft: box("front-plane-picker").left,
           pickerRight: box("front-plane-picker").right, sepX: box("widget-separator").left,
           pickerTop: box("front-plane-picker").top, pickerBottom: box("front-plane-picker").bottom,
           checkersBottomRow: Math.max(...[...document.querySelectorAll("#front-slices .edges polygon"), ...polys.slice(0, 200)]
@@ -1108,52 +1104,49 @@ try {
         const f = x.flat;
         const fw = f.maxX - f.minX, fh = f.maxY - f.minY;
         frontFlatCell = fw / 5;
-        // The flat slice has a halo as wide as the slab's.
+        // The flat slice has a halo half of its own cells wide.
         const fh2 = x.flatHalo;
         const flatMargins = fh2 ? [f.minX - fh2.minX, fh2.maxX - f.maxX, f.minY - fh2.minY, fh2.maxY - f.maxY] : [];
         console.log(`front open (${name}) flat halo: ${fh2 ? `margins ${flatMargins.map((m) => m.toFixed(2)).join(" ")}` : "missing"}`);
-        if (!fh2 || !flatMargins.every((m) => Math.abs(m - x.cell / 2) < 0.5)) {
-          console.error(`FAIL: Front View in open (${name}) should surround the flat slice with a halo as wide as the selected slab's`);
+        if (!fh2 || !flatMargins.every((m) => Math.abs(m - frontFlatCell / 2) < 0.5)) {
+          console.error(`FAIL: Front View in open (${name}) should surround the flat slice with a halo half of its cells wide`);
           exitCode = 1;
         }
-        const clear = x.slices.every((sl) => sl.minX >= f.maxX || sl.maxY < f.minY);
-        console.log(`front open (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
+        // In the lower right: past the row's right end, and below every slab
+        // or clear to its right.
+        const rowMaxX = Math.max(...x.slices.map((sl) => sl.maxX));
+        const clear = x.slices.every((sl) => sl.maxX <= f.minX || sl.maxY < f.minY);
+        console.log(`front open (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; right ${f.maxX.toFixed(1)} (row ${rowMaxX.toFixed(1)}); clear of the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
-            || Math.abs(f.minX - x.edgeSlabs[0].minX) > 0.5 || !clear || x.flatPieces !== rankPieces) {
-          console.error(`FAIL: Front View in open (${name}) should also draw rank ${selectedRank} flat (a square grid) at 80% size, left-aligned with rank 8's slab, below the row, with its pieces`);
+            || Math.abs(frontFlatCell - 11.2) > 0.05 || f.maxX <= rowMaxX || !clear || x.flatPieces !== rankPieces) {
+          console.error(`FAIL: Front View in open (${name}) should also draw rank ${selectedRank} flat (a square grid) at 16% size, in the lower right, clear of the row, with its pieces`);
           exitCode = 1;
         }
       };
       await checkExploded(CARRIED.rank, `rank ${CARRIED.rank} selected`);
       await page.screenshot({ path: path.join(outDir, "screenshot-front-open.png") });
       console.log(`screenshot: ${path.join(outDir, "screenshot-front-open.png")}`);
-      // Clicks the middle square (file 3, level 3) of the slice at index
-      // `i` (rank 8 - i): square index i * 25 + 2 * 5 + 2.
-      const clickMiddle = async (i) => {
-        const target = await page.evaluate((i) => {
-          const r = document.querySelectorAll("#front-slices .checkers polygon")[i * 25 + 12].getBoundingClientRect();
+      // Clicks square (col, row) of the slice at index `i` (rank 8 - i; 8:
+      // the flat slice).
+      const clickSlice = async (i, col, row) => {
+        const target = await page.evaluate((n) => {
+          const r = document.querySelectorAll("#front-slices .checkers polygon")[n].getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        }, i);
+        }, i * 25 + (row - 1) * 5 + (col - 1));
         await page.mouse.click(target.x, target.y);
       };
-      await clickMiddle(3);
+      await clickSlice(3, 3, 3);
       await checkState("front open after clicking rank 5's (small) slice", { ...expected, rank: 5 });
       await checkExploded(5, "rank 5 selected");
-      await clickMiddle(3);
+      await clickSlice(3, 3, 3);
       await checkState("front open after clicking rank 5's (haloed) slice", { ...expected, level: 3, rank: 5, file: 3 });
-      // Clicking flat square (4, 2) selects file 4, level 2 of rank 5.
-      {
-        const target = await page.evaluate(() => {
-          const r = document.querySelectorAll("#front-slices .checkers polygon")[200 + 5 + 3].getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        });
-        await page.mouse.click(target.x, target.y);
-      }
-      await checkState("front open after clicking the flat slice's square 4,2", { ...expected, level: 2, rank: 5, file: 4 });
+      // The flat slice ignores clicks for now.
+      await clickSlice(8, 4, 2);
+      await checkState("front open after clicking the flat slice's square 4,2 (no change)", { ...expected, level: 3, rank: 5, file: 3 });
       await page.screenshot({ path: path.join(outDir, "screenshot-front-open-rank5.png") });
       console.log(`screenshot: ${path.join(outDir, "screenshot-front-open-rank5.png")}`);
       await page.locator('#front-plane-picker [data-value="8"]').click();
-      await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
+      await clickSlice(0, carriedAt.col, carriedAt.row);
       await checkState("front back in open, carried cell restored", expected);
       await checkModes("front", { label: "Front View", slabs: 8, squares: 225, edges: 80, field, expected });
     }

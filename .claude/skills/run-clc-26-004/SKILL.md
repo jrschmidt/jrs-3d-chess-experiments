@@ -93,7 +93,7 @@ CWD. It:
    `rgba(255,255,255,0.25)`, width 1) runs the page's height between the
    views and the widget column.
 6. For each slice view (Front, Top, Side, in that order), in closed, with the
-   counts, plane, diagonal and click checks made on the view's flat slice
+   counts, plane and diagonal checks made on the view's flat slice
    (`.slice[data-flat]`, the selected plane seen straight on):
    clicks the view in the view-option widget, carrying in the cell picked in
    step 5 (the black Triton at 2,8,1, with diagonals on). Confirms only its
@@ -116,11 +116,9 @@ CWD. It:
    the view's `.diag-squares` group is already shown, one square per cell
    in the same colors as Front's overlay at startup (screenshots `screenshot-<view>-diag-on.png`),
    then clicks the inactive diag toggle, confirming the diagonals stay shown. Then clicks one square
-   in the view (Front 4,3 → cell 3,8,4; Top 2,7 → 2,7,2; Side 3,4 →
-   4,6,1), confirming the cell indicator cube and cell display show that cell,
-   the plane and view are unchanged (screenshots
-   `screenshot-<view>-clicked.png`), and clicks the 2,8,1 square (under a
-   piece icon, so the click must pass through it) to put the cell back.
+   in the flat slice (Front 4,3; Top 2,7; Side 3,4), confirming nothing
+   changes: for now the flat slice ignores clicks (screenshots
+   `screenshot-<view>-clicked.png`).
    Confirms the view's title (`#<front|top|side>-title`, "Front View" etc.)
    is the only title shown and sits above the grid, and that the subtitle
    under it (`#<view>-subtitle`, "Rank 1" / "Level 5" / "File 1") names the
@@ -139,7 +137,7 @@ CWD. It:
    `unionBox(sel)` merges their client rects). Top and Side in open must draw their 5 planes (levels / files)
    exploded: 6 `.slice` groups of 40 squares (planes 5..1, then the
    selected plane flat), 13 edge polygons per slab. Top: a left-aligned
-   vertical stack, the flat slice in the lower left, upright, taller than
+   vertical stack, the flat slice in the lower right, upright, taller than
    wide with rank 8, file 1 at its top left. Side: as in the cube, files
    5..1 from the upper right down to the lower left (each next slab lower
    and to the left, their outlines about as far apart as Top's, within
@@ -152,13 +150,14 @@ CWD. It:
    and left of the separator (Side: as far from file 5's slab as Top's is
    from its stack, its up arrow level with that slab's top, clear of the
    flat slice); the flat slice's cells are the same size as
-   Front's (56 units); pieces are every piece on the board (counted in
+   Front's (11.2 units); pieces are every piece on the board (counted in
    Front's open row) plus the flat slice's
    (screenshots `screenshot-<top|side>-open.png`). Clicking a square in
    plane 5's slice selects only plane 5 (the halo moves there); clicking
    the view's `clickAt` square in it selects that cell in plane 5 (Top
-   5,7,2; Side 4,6,5); picking the plane back and clicking the flat slice's
-   2,8,1 square restores the cell. Then the other
+   5,7,2; Side 4,6,5), shown in the cell display too; picking the plane back
+   and clicking the selected slab's 2,8,1 square (under a piece icon, so the
+   click must pass through it) restores the cell. Then the other
    modes are checked as in Front View below (`checkModes`), on
    `#top-view` / `#side-view`: 5 slabs, 240 squares, 65 edge polygons, the
    slabs clear of the flat slice throughout. Slice groups
@@ -168,8 +167,8 @@ CWD. It:
    all 8 rank slices (200 squares, rank 8
    first), separate, left to right along a +20 degree axis, each a slanted
    slice, all the same size, the selected rank's slab surrounded by a halo half a
-   cell wide on every side (`#front-halo-slab`; the flat slice below gets one
-   of the same width, `#front-halo-flat`), with every piece
+   cell wide on every side (`#front-halo-slab`; the flat slice gets one half
+   of its own cells wide, `#front-halo-flat`), with every piece
    on the board; subtitle above them, title at the same height as Top View's,
    plane picker right of them and left of the separator, centered on the
    row's height (screenshot `screenshot-front-open.png`). Each slice must
@@ -177,14 +176,13 @@ CWD. It:
    faces), 80 in all, each slab's back edge left of its face and
    clear of the previous slice. The selected
    rank must also be drawn flat after the row (squares 200..224): a square,
-   untilted grid at 56 units per cell (`FLAT_SCALE`, 0.8), left-aligned with the first
-   slab's back edge, below every slice it shares x
-   with, holding the same pieces as the selected slice (so the view draws the
+   untilted grid at 11.2 units per cell (`FLAT_SCALE`, temporarily 0.16), in
+   the lower right, clear of the row, holding the same pieces as the selected slice (so the view draws the
    board's pieces plus that rank's). It clicks the
    middle square of rank 5's (small) slice and confirms only the rank
    changed (2,5,1) and the halo moved to rank 5's slice, then clicks the
    same square again (now in the haloed slice) and confirms 3,5,3 is
-   selected, then clicks flat square 4,2 and confirms 2,5,4 is selected
+   selected, then clicks flat square 4,2 and confirms nothing changes
    (`screenshot-front-open-rank5.png`), then restores rank 8 and the
    carried cell. `checkModes` then follows the other modes
    (`data-explode-phase` and `data-explode-fraction` on `#front-view`; slab

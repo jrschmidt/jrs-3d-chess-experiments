@@ -65,12 +65,13 @@ import {
 // in the selected slab selects its cell; in any other slab it selects only
 // that slab's plane.
 //
-// The flat slice is upright (columns right, rows up), in the lower left
-// corner (or with `explode.flatCorner` "bottom-right", side, the lower
-// right, against the bbox's right and bottom edges), clear of the slabs, at
-// FLAT_SCALE in every view (so all three views' flat cells are the same
-// size), or smaller if only less fits. It always has a halo of the same
-// width; it shows pieces and selects cells like the selected slab.
+// The flat slice is upright (columns right, rows up), in the lower right
+// corner, against the bbox's right and bottom edges (without
+// `explode.flatCorner` "bottom-right": the lower left), clear of the slabs,
+// at FLAT_SCALE in every view (so all three views' flat cells are the same
+// size), or smaller if only less fits. It always has a halo, HALO_CELLS of
+// its own cells wide, and shows pieces like the selected slab. For now it is
+// a thumbnail, out of the way, and ignores clicks.
 const TILT_RAD = TILT_DEGREES * Math.PI / 180;
 // The tilt of Side View's slabs' row lines (and so their bottom edges).
 const SIDE_TILT_DEGREES = 45;
@@ -86,8 +87,9 @@ const SIDE_FLAT_GAP = PITCH * 0.6;
 // flat slice.
 const FLAT_CLEAR_STEPS = 40;
 // The flat slice's scale (1: PITCH-sized squares): the same in every view,
-// so their cells match; the largest that fits in all of them.
-const FLAT_SCALE = 0.8;
+// so their cells match. Temporarily 20% of its normal 0.8 (the largest that
+// fits in all of them), to keep it out of the way of other layout work.
+const FLAT_SCALE = 0.16;
 // The active animation, in ms: hold the closed cube, expand into the open
 // row, hold it, contract back into the cube; then again. The selected slab's
 // halo fades in over the last ACTIVE_HALO_FADE of the expansion, and out over
@@ -137,6 +139,7 @@ const SLICE_VIEWS = {
       axis: { x: Math.cos(TILT_RAD), y: Math.sin(TILT_RAD) },
       depth: { x: -Math.cos(TILT_RAD), y: -Math.sin(TILT_RAD) },
       faces: [{ edge: "top", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
+      flatCorner: "bottom-right",
     },
   },
   // The focus file, seen from outside it (white's left): rank 8 at the left
@@ -189,6 +192,7 @@ const SLICE_VIEWS = {
       axis: { x: 0, y: 1 },
       depth: { x: 0, y: 1 },
       faces: [{ edge: "bottom", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
+      flatCorner: "bottom-right",
     },
   },
 };
@@ -492,21 +496,20 @@ const buildSliceView = (config, bbox, state) => {
     const w = unitW * scale, h = unitH * scale;
     // The least gaps beside and above it (`explode.flatGap`: wider, side).
     const { flatGap = 0 } = config.explode;
-    const sideGap = Math.max(flatGap, EXPLODE_GAP + 2 * HALO_CELLS * PITCH * row[0].scale);
-    const topGap = Math.max(flatGap, EXPLODE_GAP);
+    const gap = Math.max(flatGap, EXPLODE_GAP);
     const clearX = flatAtRight
-      ? (b) => b.maxX + sideGap <= bbox.maxX - w
-      : (b) => b.minX >= bbox.minX + w + sideGap;
+      ? (b) => b.maxX + gap <= bbox.maxX - w
+      : (b) => b.minX >= bbox.minX + w + gap;
     return row.map((sl) => extent(slabCorners(sl)))
-      .every((b) => clearX(b) || b.maxY + topGap <= bbox.maxY - h);
+      .every((b) => clearX(b) || b.maxY + gap <= bbox.maxY - h);
   };
 
   // The selected plane, flat, in the bbox's lower left corner (or, with
   // `explode.flatCorner` "bottom-right", its lower right, against
   // the bbox's right and bottom edges): sized from the largest scale, up to 1,
   // that keeps it at least EXPLODE_GAP below every slab of `row` it shares
-  // any x with, or beside it (left of it; bottom-right: right of it) by
-  // EXPLODE_GAP plus room for both halos (found by bisection, against the
+  // any x with, or beside it (left of it; bottom-right: right of it)
+  // (`explode.flatGap`: at least that far; found by bisection, against the
   // slabs' bounding boxes).
   const flatSlice = (row, selected) => {
     const { unitW, unitH } = flatUnit(selected);
@@ -535,15 +538,15 @@ const buildSliceView = (config, bbox, state) => {
     slicesGroup.replaceChildren();
     haloGroup.replaceChildren();
     // The selected slab's halo (faded and moved with its slab, see
-    // applyExplode), and one of the same width around the flat slice; each
-    // in its own group.
+    // applyExplode), and one around the flat slice, each as wide as
+    // HALO_CELLS of its slice's cells and in its own group.
     const haloSlice = slices.find((sl) => sl.slab && sl.plane === selected);
     const flat = slices.find((sl) => sl.flat);
     for (const [sl, name] of [[haloSlice, "slab"], [flat, "flat"]]) {
       const g = svgEl("g", { id: `${config.prefix}-halo-${name}` });
       haloGroup.appendChild(g);
       if (name === "slab") haloSlabGroup = { g, index: slices.indexOf(sl) };
-      drawHalo(g, convexHull(slabCorners(sl)), HALO_CELLS * PITCH * haloSlice.scale, `${config.prefix}-halo-${name}`);
+      drawHalo(g, convexHull(slabCorners(sl)), HALO_CELLS * PITCH * sl.scale, `${config.prefix}-halo-${name}`);
     }
     squares = [];
     frameLines = [];
@@ -552,7 +555,7 @@ const buildSliceView = (config, bbox, state) => {
     pieceGroups = [];
     for (const slice of slices) {
       const sliceGroup = svgEl("g", slice.flat
-        ? { class: "slice", "data-flat": "" }
+        ? { class: "slice", "data-flat": "", "pointer-events": "none" }
         : { class: "slice", "data-plane": slice.plane });
       slicesGroup.appendChild(sliceGroup);
       if (slice.slab) slabGroups.push(sliceGroup);
@@ -616,9 +619,9 @@ const buildSliceView = (config, bbox, state) => {
       forEachSliceSquare(config, (col, row) => {
         const checkerEl = svgEl("polygon", {
           points: pointsAttr(squareCorners(slice, col, row)),
-          style: "cursor: pointer",
+          ...(slice.flat ? {} : { style: "cursor: pointer" }),
         });
-        selectOnClick(checkerEl, col, row);
+        if (!slice.flat) selectOnClick(checkerEl, col, row);
         checkerGroup.appendChild(checkerEl);
         const diagEl = svgEl("polygon", {
           points: pointsAttr(squareCorners(slice, col, row, DIAG_INSET)),
@@ -664,16 +667,11 @@ const buildSliceView = (config, bbox, state) => {
       for (const g of slabGroups) slicesGroup.insertBefore(g, slicesGroup.firstChild);
     }
 
-    // The title above the highest corner of the frame and the flat slice,
-    // centered on them (the open row: it stays put as the slabs move).
-    const pts = [
-      { x: frame.minX, y: frame.minY }, { x: frame.maxX, y: frame.maxY },
-      ...slices.filter((sl) => sl.flat).flatMap(slabCorners),
-    ];
-    const all = extent(pts);
-    const titleX = (all.minX + all.maxX) / 2;
-    const newTitle = buildViewTitle(config.title, titleX, all.minY - VIEW_SUBTITLE_LINE, `${config.prefix}-title`);
-    const newSubtitle = buildViewSubtitle(subtitleText(), titleX, all.minY, `${config.prefix}-subtitle`);
+    // The title above the frame, centered on it (the open row: it stays put
+    // as the slabs move).
+    const titleX = (frame.minX + frame.maxX) / 2;
+    const newTitle = buildViewTitle(config.title, titleX, frame.minY - VIEW_SUBTITLE_LINE, `${config.prefix}-title`);
+    const newSubtitle = buildViewSubtitle(subtitleText(), titleX, frame.minY, `${config.prefix}-subtitle`);
     titleEl.replaceWith(newTitle);
     subtitleEl.replaceWith(newSubtitle);
     titleEl = newTitle;
