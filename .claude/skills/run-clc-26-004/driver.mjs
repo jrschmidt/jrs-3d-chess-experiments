@@ -21,6 +21,9 @@ const repoRoot = path.resolve(__dirname, "../../.."); // .claude/skills/run-clc-
 const outDir = process.argv[2] ? path.resolve(process.argv[2]) : __dirname;
 const PORT = 8123;
 const BASE_URL = `http://localhost:${PORT}/`;
+// The checks expect the real starting position, whatever DEFAULT_LAYOUT is in
+// src/gameState/gameState.ts.
+const PAGE_URL = `${BASE_URL}?layout=initial`;
 
 const waitForServer = async (url, timeoutMs = 15000) => {
   const start = Date.now();
@@ -67,7 +70,7 @@ try {
         top: Math.min(...rs.map((r) => r.top)), bottom: Math.max(...rs.map((r) => r.bottom)) };
     };
   });
-  await page.goto(BASE_URL);
+  await page.goto(PAGE_URL);
   await page.waitForSelector("#front-slices .checkers polygon");
 
   await page.screenshot({ path: path.join(outDir, "screenshot.png") });

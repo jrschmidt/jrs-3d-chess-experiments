@@ -51,7 +51,9 @@ CWD. It:
 
 1. Starts `node_modules/.bin/vite --port 8123 --strictPort` at the repo root
    and polls until `http://localhost:8123/` responds.
-2. Launches headless Chromium, waits for `#front-slices .checkers polygon`, and
+2. Launches headless Chromium, opens `/?layout=initial` (the checks expect the
+   real starting position, so they don't depend on `DEFAULT_LAYOUT` in
+   `src/gameState/gameState.ts`), waits for `#front-slices .checkers polygon`, and
    screenshots to `<outDir>/screenshot.png`. Confirms the app starts in
    Front View (`#front-view` shown) at cell 3,1,3, then picks cell 1,4,1 in
    the cell indicator cube, where the checks below start.
@@ -267,7 +269,9 @@ check to the driver.
 npm run dev
 ```
 
-Then open the URL Vite prints (default `http://localhost:5173/`). Vite
+Then open the URL Vite prints (default `http://localhost:5173/`). It shows
+the default piece arrangement; add `?layout=initial` or `?layout=example1`
+to choose one. Vite
 hot-reloads on save. `Ctrl-C` to stop.
 
 ## Test

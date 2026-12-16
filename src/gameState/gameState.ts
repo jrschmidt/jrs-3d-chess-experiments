@@ -102,7 +102,7 @@ const buildExample1 = (): void => {
 };
 
 
-const initPostions = (): void => {
+const initPositions = (): void => {
 
   // White Pieces
   placeGamePiece('K', 'white', { level: 3, rank: 1, file: 3 });
@@ -214,8 +214,21 @@ const initPostions = (): void => {
 };
 
 
-export const initGameState = (): void => {
+// The available piece arrangements, by name. To switch the one the app starts
+// with, change DEFAULT_LAYOUT; a ?layout=<name> URL overrides it (see app.ts).
+const LAYOUTS = {
+  initial: initPositions,
+  example1: buildExample1,
+};
+
+export type LayoutName = keyof typeof LAYOUTS;
+
+const DEFAULT_LAYOUT: LayoutName = 'example1';
+
+export const isLayoutName = (name: string): name is LayoutName =>
+  Object.keys(LAYOUTS).includes(name);
+
+export const initGameState = (layout: LayoutName = DEFAULT_LAYOUT): void => {
   resetGameState();
-  buildExample1();
-  // initPostions();
+  LAYOUTS[layout]();
 };
