@@ -13,9 +13,12 @@ import { TEXT_STYLE, makePanelRect, makeHitRect, emitDisplayChange } from './wid
 // display-change event (see emitDisplayChange) on each click. setValue
 // updates the shown value from outside (e.g. when a view change resets
 // displayState) without firing an event.
+//
+// With enabled false the widget is greyed out and ignores clicks; it still
+// shows the current value.
 const TITLE_LINES = ["SHOW THREE", "DIMENSIONAL", "DIAGONALS"];
 
-export const buildDiagToggle = (anchorRightX, anchorCenterY, { initial }) => {
+export const buildDiagToggle = (anchorRightX, anchorCenterY, { initial, enabled = true }) => {
   let on = initial;
 
   const W = PITCH * 1.3;
@@ -32,7 +35,10 @@ export const buildDiagToggle = (anchorRightX, anchorCenterY, { initial }) => {
   const cx = (x0 + x1) / 2;
   const buttonCy = (buttonY0 + y1) / 2;
 
-  const g = svgEl("g", { id: "diag-toggle" });
+  const g = svgEl("g", {
+    id: "diag-toggle",
+    ...(enabled ? {} : { opacity: 0.35, "pointer-events": "none", "aria-disabled": "true" }),
+  });
 
   const title = svgEl("text", {
     x: cx, y: y0 + titleLineHeight * 0.8,
@@ -61,11 +67,13 @@ export const buildDiagToggle = (anchorRightX, anchorCenterY, { initial }) => {
   stateLabel.textContent = on ? "ON" : "OFF";
   g.appendChild(stateLabel);
 
-  g.appendChild(makeHitRect(x0, buttonY0, W, buttonH, () => {
-    on = !on;
-    stateLabel.textContent = on ? "ON" : "OFF";
-    emitDisplayChange(g, "show3dDiagonals", on);
-  }));
+  if (enabled) {
+    g.appendChild(makeHitRect(x0, buttonY0, W, buttonH, () => {
+      on = !on;
+      stateLabel.textContent = on ? "ON" : "OFF";
+      emitDisplayChange(g, "show3dDiagonals", on);
+    }));
+  }
 
   const setValue = (v) => {
     on = v;

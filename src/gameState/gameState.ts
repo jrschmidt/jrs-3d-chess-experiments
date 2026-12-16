@@ -223,7 +223,7 @@ const LAYOUTS = {
 
 export type LayoutName = keyof typeof LAYOUTS;
 
-const DEFAULT_LAYOUT: LayoutName = 'example1';
+const DEFAULT_LAYOUT: LayoutName = 'initial';
 
 export const isLayoutName = (name: string): name is LayoutName =>
   Object.keys(LAYOUTS).includes(name);

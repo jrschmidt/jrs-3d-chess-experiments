@@ -8,12 +8,10 @@ export type Perspective = 'all' | 'white' | 'black';
 export type LevelValue = null | 1 | 2 | 3 | 4 | 5;
 export type RankValue = null | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type FileValue = null | 1 | 2 | 3 | 4 | 5;
-// How the views are drawn. 'iso' tilts the Side slice view and explodes
-// Front View and Top View (every plane at once; see drawSlice.ts), and
-// otherwise draws like 'basic'; 'isoX' is 'iso' with the exploded Front
-// View and Top View animating in a loop between one solid block and the
-// fully exploded row.
-export type ViewMode = 'basic' | 'iso' | 'isoX';
+// How the views draw the cube's slabs (see drawSlice.ts): 'closed', pushed
+// together into one solid cube; 'open', spread apart; 'active', moving
+// between the two in a loop.
+export type ViewMode = 'closed' | 'open' | 'active';
 // Which cell-visibility rule (see cellVisibility.ts) is in effect.
 export type CellVisibilityOption = 'all';
 
@@ -45,7 +43,7 @@ const initDisplayStates: Readonly<
     rank: 1,
     file: 3,
     show3dDiagonals: true,
-    viewMode: 'basic',
+    viewMode: 'closed',
     cellVisibility: 'all',
   },
 
@@ -56,7 +54,7 @@ const initDisplayStates: Readonly<
     rank: 4,
     file: 1,
     show3dDiagonals: true,
-    viewMode: 'basic',
+    viewMode: 'closed',
     cellVisibility: 'all',
   },
 
@@ -67,7 +65,7 @@ const initDisplayStates: Readonly<
     rank: 4,
     file: 3,
     show3dDiagonals: true,
-    viewMode: 'basic',
+    viewMode: 'closed',
     cellVisibility: 'all',
   },
 

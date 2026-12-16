@@ -14,9 +14,9 @@ import { TEXT_STYLE, makePanelRect, makeHitRect, emitDisplayChange } from './wid
 // view change resets displayState) without firing an event. Option ids are
 // ViewModes (see displayState.ts).
 const OPTIONS = [
-  { id: "basic", label: "Basic" },
-  { id: "iso", label: "Iso" },
-  { id: "isoX", label: "Iso-X" },
+  { id: "closed", label: "closed" },
+  { id: "open", label: "open" },
+  { id: "active", label: "active" },
 ];
 const CAPTION = "View Mode";
 

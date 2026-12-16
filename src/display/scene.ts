@@ -152,7 +152,8 @@ const buildControls = (svg, bbox, colLeft, state) => {
 
   // Built at the column's left, then centered below.
   const cellDisplay = buildCellDisplay(colLeft, bbox.minY + PITCH * 0.4);
-  const diagToggle = buildDiagToggle(colLeft, centerY, { initial: state.show3dDiagonals });
+  // Inactive for now: greyed out, with the diagonals staying on.
+  const diagToggle = buildDiagToggle(colLeft, centerY, { initial: state.show3dDiagonals, enabled: false });
   const viewModePicker = buildViewModePicker(diagToggle.minX - gap, centerY, { initial: state.viewMode });
   const viewOption = buildViewOption(viewModePicker.minX - gap, centerY, { initial: state.view });
   const cellIndicatorCube = buildCellIndicatorCube(colLeft, bbox.maxY, {

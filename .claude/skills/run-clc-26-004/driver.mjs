@@ -149,9 +149,9 @@ try {
   console.log(`screenshot: ${path.join(outDir, "screenshot-level2.png")}`);
 
   // The diag-square overlay (Front View's, shown at startup) defaults to on;
-  // confirm that, then toggle it off and back on via the diag-toggle
-  // widget's single click target (see buildDiagToggle in
-  // src/display/widgets/diagToggle.ts).
+  // confirm that, then that the diag-toggle widget (inactive for now, see
+  // buildDiagToggle in src/display/widgets/diagToggle.ts) is greyed out and
+  // that clicking it changes nothing.
   const frontDiagDisplay = () => page.evaluate(() => [...new Set([...document.querySelectorAll("#front-slices .diag-squares")]
     .map((g) => g.getAttribute("display")))].join(","));
   const sampleDiagColors = () => page.$$eval("#front-slices .diag-squares polygon", (els) => {
@@ -163,7 +163,12 @@ try {
     return [...set];
   });
 
-  const diagToggleTarget = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
+  // Clicks the middle of the toggle's button by position: while inactive it
+  // has no click target.
+  const clickDiagToggle = async () => {
+    const r = await page.locator("#diag-toggle > rect").first().boundingBox();
+    await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+  };
   const diagDisplayBefore = await frontDiagDisplay();
   console.log(`diag overlay display (default): ${diagDisplayBefore}`);
   if (diagDisplayBefore !== "inline") {
@@ -171,21 +176,19 @@ try {
     exitCode = 1;
   }
 
-  await diagToggleTarget.click();
-  const diagDisplayOff = await frontDiagDisplay();
-  console.log(`diag overlay display (after toggle): ${diagDisplayOff}`);
-  if (diagDisplayOff !== "none") {
-    console.error("FAIL: clicking the diag toggle did not hide diag squares");
-    exitCode = 1;
-  }
-
-  await diagToggleTarget.click();
+  await clickDiagToggle();
   const diagDisplayAfter = await frontDiagDisplay();
   const diagColors = await sampleDiagColors();
-  console.log(`diag overlay display (after second toggle): ${diagDisplayAfter}`);
+  const diagWidget = await page.locator("#diag-toggle").evaluate((g) => ({
+    opacity: Number(g.getAttribute("opacity") ?? 1),
+    label: g.querySelector('text[dominant-baseline="central"]').textContent,
+    targets: g.querySelectorAll('rect[style*="cursor: pointer"]').length,
+  }));
+  console.log(`diag overlay display (after clicking the inactive toggle): ${diagDisplayAfter}; widget ${JSON.stringify(diagWidget)}`);
   console.log("diag square colors (hex):", diagColors.join(" | ") || "(none)");
-  if (diagDisplayAfter !== "inline" || diagColors.length === 0) {
-    console.error("FAIL: clicking the diag toggle again did not re-show diag squares");
+  if (diagDisplayAfter !== "inline" || diagColors.length === 0
+      || diagWidget.opacity >= 1 || diagWidget.label !== "ON" || diagWidget.targets !== 0) {
+    console.error("FAIL: the diag toggle should be greyed out, read ON and ignore clicks");
     exitCode = 1;
   }
 
@@ -203,7 +206,6 @@ try {
   // icons must be the same size as the other views', and the diag toggle
   // must show its own overlay in the same colors as Front's at startup.
   const viewRows = page.locator('#view-option rect[style*="cursor: pointer"]');
-  const diagButton = page.locator('#diag-toggle rect[style*="cursor: pointer"]');
   const sceneDisplay = () => page.evaluate(() => Object.fromEntries(
     ["front-view", "side-view", "top-view", "not-implemented"].map((id) =>
       [id, document.getElementById(id).getAttribute("display")])));
@@ -221,19 +223,19 @@ try {
     return `${r.width.toFixed(1)}x${r.height.toFixed(1)}`;
   }, sel);
   const diagLabel = page.locator('#diag-toggle text[dominant-baseline="central"]');
-  // Iso-X: Front View and Top View animate in a loop (data-iso-x-phase
-  // and data-iso-x-explode on #<prefix>-view): hold the solid block (800 ms;
-  // explode 0, each slab's face one cell along the axis from the one
-  // behind it), expand easing in and out (1200 ms), hold fully exploded
-  // (5000 ms; exactly Iso's row), contract (300 ms), then again. Each
-  // slab's group is moved by a translate, keeping the row centered on
-  // Iso's; partway, neighboring faces are cell + f * (full - cell)
-  // apart. The selected rank's halo (#<prefix>-halo-slab) fades in at the
-  // end of the expansion and out over the contraction; the flat
-  // slice's halo always shows. The title, plane picker and flat slice
-  // never move. Iso doesn't animate, and returning to Iso-X restarts at
-  // the block.
-  const checkIsoXAnimation = async (prefix, { label, slabs: slabCount, squares: squareCount, edges: edgeCount }) => {
+  // The view modes only move the slabs (data-explode-phase and
+  // data-explode-fraction on #<prefix>-view). open: spread apart, static.
+  // closed: one solid cube, static (fraction 0, each slab's face one cell
+  // along the axis from the one behind it, the selected slab's halo hidden).
+  // active loops: hold closed (800 ms), expand easing in and out (1200 ms),
+  // hold open (5000 ms), contract (300 ms), then again. Each slab's group is
+  // moved by a translate, keeping the row centered on open's; partway,
+  // neighboring faces are cell + f * (full - cell) apart. The selected
+  // slab's halo (#<prefix>-halo-slab) fades in at the end of the expansion
+  // and out over the contraction; the flat slice's halo always shows. The
+  // title, plane picker and flat slice never move. Returning to active
+  // restarts it at closed. Starts and ends in open.
+  const checkModes = async (prefix, { label, slabs: slabCount, squares: squareCount, edges: edgeCount, field, expected }) => {
   const rowInfo = () => page.evaluate(({ prefix, slabCount }) => {
     const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
     const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
@@ -266,7 +268,7 @@ try {
         return Math.max(...x) < Math.min(...fx) || Math.min(...x) > Math.max(...fx)
           || Math.max(...y) < Math.min(...fy) || Math.min(...y) > Math.max(...fy);
       }),
-      phase: view.getAttribute("data-iso-x-phase"), f: Number(view.getAttribute("data-iso-x-explode")),
+      phase: view.getAttribute("data-explode-phase"), f: Number(view.getAttribute("data-explode-fraction")),
       haloOpacity: slabHalo ? Number(slabHalo.getAttribute("opacity") ?? 1) : null,
       flatHalo: Boolean(document.getElementById(`${prefix}-halo-flat`)?.childElementCount),
       squares: document.querySelectorAll(`#${prefix}-slices .checkers polygon`).length,
@@ -279,74 +281,107 @@ try {
         groups[slabCount]?.getAttribute("transform") ?? ""].join(" | "),
     };
   }, { prefix, slabCount });
-  const phaseAttr = () => page.evaluate((prefix) => document.getElementById(`${prefix}-view`).getAttribute("data-iso-x-phase"), prefix);
-  const isoRow = await rowInfo();
+  const phaseAttr = () => page.evaluate((prefix) => document.getElementById(`${prefix}-view`).getAttribute("data-explode-phase"), prefix);
+  const openRow = await rowInfo();
+  const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
+  const near = (a, b, tol) => Math.abs(a - b) < tol;
+  const samePlaces = (a, b) => a.fixed === b.fixed
+    && a.faces.every((q, i) => near(q.x, b.faces[i].x, 0.05) && near(q.y, b.faces[i].y, 0.05));
+  const isClosed = (r) => r.f === 0 && r.haloOpacity === 0 && spacing(r).every((d) => near(d, r.cell, 0.5));
+
+  await page.locator('#view-mode-picker [data-value="closed"]').click();
+  const closed = await rowInfo();
+  await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-closed.png`) });
+  console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-closed.png`)}`);
+  await page.waitForTimeout(1000);
+  const closedLater = await rowInfo();
+  const closedChecks = {
+    closed: isClosed(closed), static: closed.phase === "static" && closedLater.phase === "static" && samePlaces(closed, closedLater),
+    fixed: closed.fixed === openRow.fixed, centered: near(closed.cx, openRow.cx, 1) && near(closed.cy, openRow.cy, 1),
+    complete: closed.squares === squareCount && closed.edges === edgeCount && closed.flatHalo, flatClear: closed.flatClear,
+  };
+  console.log(`${prefix} closed: spacing ${spacing(closed)[0].toFixed(1)} (cell ${closed.cell.toFixed(1)}); ${JSON.stringify(closedChecks)}`);
+  if (Object.values(closedChecks).some((ok) => !ok)) {
+    console.error(`FAIL: ${label} in closed should show the slabs as one solid cube, not moving, without the selected slab's halo, with the title, plane picker and flat slice where open has them`);
+    exitCode = 1;
+  }
+  // Clicking a side face of plane 4's slab (not the selected one) selects
+  // that plane; picking the plane back restores the cell.
+  const face = await page.evaluate((prefix) => {
+    const b = document.querySelector(`#${prefix}-slices [data-plane="4"] .edges polygon`).getBoundingClientRect();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }, prefix);
+  await page.mouse.click(face.x, face.y);
+  await checkState(`${prefix} closed after clicking ${field} 4's side face`, { ...expected, [field]: 4 });
+  if (!isClosed(await rowInfo())) {
+    console.error(`FAIL: ${label} should stay closed when another ${field} is picked`);
+    exitCode = 1;
+  }
+  await page.locator(`#${prefix}-plane-picker [data-value="${expected[field]}"]`).click();
+  await checkState(`${prefix} closed, ${field} restored`, expected);
+
   const tClick = Date.now();
-  await page.locator('#view-mode-picker [data-value="isoX"]').click();
+  await page.locator('#view-mode-picker [data-value="active"]').click();
   const at = {};
   const waitPhase = async (ph, timeout) => {
-    await page.waitForFunction(({ prefix, ph }) => document.getElementById(`${prefix}-view`).getAttribute("data-iso-x-phase") === ph,
+    await page.waitForFunction(({ prefix, ph }) => document.getElementById(`${prefix}-view`).getAttribute("data-explode-phase") === ph,
       { prefix, ph }, { timeout, polling: 10 });
     at[ph] = Date.now() - tClick;
   };
-  const spacing = (r) => r.faces.slice(1).map((q, i) => Math.hypot(q.x - r.faces[i].x, q.y - r.faces[i].y));
   const shot = async (name) => {
-    await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-isox-${name}.png`) });
-    console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-isox-${name}.png`)}`);
+    await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-active-${name}.png`) });
+    console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-active-${name}.png`)}`);
   };
-  await waitPhase("block", 500);
-  const block = await rowInfo();
-  await shot("block");
+  await waitPhase("closed", 500);
+  const activeClosed = await rowInfo();
+  await shot("closed");
   await waitPhase("expand", 3000);
   // Sample about halfway through the expansion.
   await page.waitForTimeout(500);
   const mid = await rowInfo();
   await shot("expanding");
-  await waitPhase("expanded", 3000);
-  const expanded = await rowInfo();
-  await shot("expanded");
+  await waitPhase("open", 3000);
+  const activeOpen = await rowInfo();
+  await shot("open");
   await waitPhase("contract", 7000);
-  await waitPhase("block", 2000);
+  await waitPhase("closed", 2000);
   const again = await rowInfo();
-  const full = spacing(isoRow), sBlock = spacing(block), sMid = spacing(mid), sExp = spacing(expanded);
-  const near = (a, b, tol) => Math.abs(a - b) < tol;
+  const full = spacing(openRow), sClosed = spacing(activeClosed), sMid = spacing(mid), sOpen = spacing(activeOpen);
   const checks = {
-    block: block.phase === "block" && block.f === 0 && sBlock.every((d) => near(d, block.cell, 0.5)),
+    closed: activeClosed.phase === "closed" && isClosed(activeClosed) && samePlaces(activeClosed, closed),
     midway: mid.phase === "expand" && mid.f > 0 && mid.f < 1
-      && sMid.every((d, i) => near(d, block.cell + mid.f * (full[i] - block.cell), 0.5)),
-    expanded: expanded.phase === "expanded" && expanded.f === 1
-      && expanded.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05)),
-    againBlock: again.f === 0 && spacing(again).every((d) => near(d, block.cell, 0.5)),
-    centered: [block, mid, expanded, again].every((r) => near(r.cx, isoRow.cx, 1) && near(r.cy, isoRow.cy, 1)),
-    fixed: [block, mid, expanded, again].every((r) => r.fixed === isoRow.fixed),
-    complete: [block, mid, expanded, again].every((r) => r.squares === squareCount && r.edges === edgeCount && r.flatHalo),
-    flatClear: [block, mid, expanded, again].every((r) => r.flatClear),
-    halo: block.haloOpacity === 0 && again.haloOpacity === 0 && expanded.haloOpacity === 1 && isoRow.haloOpacity === 1,
-    // From the click: expand at ~800 ms, expanded at ~2000, contract at
-    // ~7000, block again at ~7300 (polling and screenshots run late).
-    timing: at.expand > 700 && at.expand < 1200 && at.expanded > 1900 && at.expanded < 2400
-      && at.contract > 6900 && at.contract < 7500 && at.block > 7200 && at.block < 7800,
+      && sMid.every((d, i) => near(d, activeClosed.cell + mid.f * (full[i] - activeClosed.cell), 0.5)),
+    open: activeOpen.phase === "open" && activeOpen.f === 1 && samePlaces(activeOpen, openRow),
+    againClosed: isClosed(again),
+    centered: [activeClosed, mid, activeOpen, again].every((r) => near(r.cx, openRow.cx, 1) && near(r.cy, openRow.cy, 1)),
+    fixed: [activeClosed, mid, activeOpen, again].every((r) => r.fixed === openRow.fixed),
+    complete: [activeClosed, mid, activeOpen, again].every((r) => r.squares === squareCount && r.edges === edgeCount && r.flatHalo),
+    flatClear: [activeClosed, mid, activeOpen, again].every((r) => r.flatClear),
+    halo: activeClosed.haloOpacity === 0 && again.haloOpacity === 0 && activeOpen.haloOpacity === 1 && openRow.haloOpacity === 1,
+    // From the click: expand at ~800 ms, open at ~2000, contract at
+    // ~7000, closed again at ~7300 (polling and screenshots run late).
+    timing: at.expand > 700 && at.expand < 1200 && at.open > 1900 && at.open < 2400
+      && at.contract > 6900 && at.contract < 7500 && at.closed > 7200 && at.closed < 7800,
   };
-  console.log(`${prefix} iso-x animation: spacing block ${sBlock[0].toFixed(1)} (cell ${block.cell.toFixed(1)}), at f ${mid.f} ${sMid[0].toFixed(1)}, expanded ${sExp[0].toFixed(1)} (iso ${full[0].toFixed(1)}); halo opacity ${block.haloOpacity}/${mid.haloOpacity}/${expanded.haloOpacity}/${again.haloOpacity}; phases at expand ${at.expand}, expanded ${at.expanded}, contract ${at.contract}, block ${at.block} ms; ${JSON.stringify(checks)}`);
+  console.log(`${prefix} active: spacing closed ${sClosed[0].toFixed(1)} (cell ${activeClosed.cell.toFixed(1)}), at f ${mid.f} ${sMid[0].toFixed(1)}, open ${sOpen[0].toFixed(1)} (open mode ${full[0].toFixed(1)}); halo opacity ${activeClosed.haloOpacity}/${mid.haloOpacity}/${activeOpen.haloOpacity}/${again.haloOpacity}; phases at expand ${at.expand}, open ${at.open}, contract ${at.contract}, closed ${at.closed} ms; ${JSON.stringify(checks)}`);
   if (Object.values(checks).some((ok) => !ok)) {
-    console.error(`FAIL: ${label} in Iso-X should hold the block 800 ms, expand (eased) for 1200 ms, hold Iso's exploded row 5000 ms and contract in 300 ms, centered on Iso's row, the selected rank's halo fading in at the end of the expansion and out over the contraction, with the title, plane picker and flat slice fixed`);
+    console.error(`FAIL: ${label} in active should hold closed 800 ms, expand (eased) for 1200 ms, hold open 5000 ms and contract in 300 ms, centered on open's row, the selected rank's halo fading in at the end of the expansion and out over the contraction, with the title, plane picker and flat slice fixed`);
     exitCode = 1;
   }
-  // Iso doesn't animate; Iso-X restarts at the block.
-  await page.locator('#view-mode-picker [data-value="iso"]').click();
-  const isoPhase = await phaseAttr();
+  // open doesn't animate; active restarts at closed.
+  await page.locator('#view-mode-picker [data-value="open"]').click();
+  const openPhase = await phaseAttr();
   await page.waitForTimeout(1500);
-  const isoLater = await rowInfo();
-  await page.locator('#view-mode-picker [data-value="isoX"]').click();
+  const openLater = await rowInfo();
+  await page.locator('#view-mode-picker [data-value="active"]').click();
   const restart = await phaseAttr();
-  const isoStill = isoLater.phase === "static" && isoLater.f === 1 && isoLater.fixed === isoRow.fixed
-    && isoLater.faces.every((q, i) => near(q.x, isoRow.faces[i].x, 0.05) && near(q.y, isoRow.faces[i].y, 0.05));
-  console.log(`${prefix} iso: phase ${isoPhase}, after 1500 ms ${isoLater.phase} (still exploded ${isoStill}); back in iso-x: phase ${restart}`);
-  if (isoPhase !== "static" || !isoStill || restart !== "block") {
-    console.error("FAIL: Iso should show the exploded row without animating, and Iso-X should restart at the block");
+  const openStill = openLater.phase === "static" && openLater.f === 1 && openLater.haloOpacity === 1 && samePlaces(openLater, openRow);
+  console.log(`${prefix} open: phase ${openPhase}, after 1500 ms ${openLater.phase} (still open ${openStill}); back in active: phase ${restart}`);
+  if (openPhase !== "static" || !openStill || restart !== "closed") {
+    console.error("FAIL: open should show the spread-out slabs without animating, and active should restart at closed");
     exitCode = 1;
   }
-  await page.locator('#view-mode-picker [data-value="iso"]').click();
+  await page.locator('#view-mode-picker [data-value="open"]').click();
   };
 
   // displayState isn't shown on the page, so it's checked through the
@@ -480,10 +515,10 @@ try {
   }
 
   // The view mode picker sits just left of the diag toggle, centered on the
-  // same height, captioned "View Mode", offering Basic, Iso and Iso-X with
-  // Basic selected. Picking Iso highlights it
+  // same height, captioned "View Mode", offering closed, open and active with
+  // closed selected. Picking open highlights it
   // without changing the view shown or moving any widget, and keeps it
-  // across view changes; picking Basic puts it back.
+  // across view changes; picking closed puts it back.
   const modeInfo = () => page.evaluate(() => {
     const g = document.getElementById("view-mode-picker");
     const r = g.getBoundingClientRect();
@@ -498,37 +533,37 @@ try {
   });
   const mode = await modeInfo();
   console.log(`view mode picker: ${JSON.stringify(mode)}`);
-  if (mode.caption !== "View Mode" || mode.options !== "Basic,Iso,Iso-X" || mode.selected !== "Basic"
+  if (mode.caption !== "View Mode" || mode.options !== "closed,open,active" || mode.selected !== "closed"
       || mode.gap <= 0 || mode.gap > 30 || Math.abs(mode.centerY - mode.diagCenterY) > 5) {
-    console.error("FAIL: view mode picker should be captioned View Mode, offer Basic,Iso,Iso-X with Basic selected, and sit just left of the diag toggle at the same height");
+    console.error("FAIL: view mode picker should be captioned View Mode, offer closed,open,active with closed selected, and sit just left of the diag toggle at the same height");
     exitCode = 1;
   }
   const modeBoxesBefore = await widgetBoxes();
-  await page.locator('#view-mode-picker [data-value="iso"]').click();
-  const isoSelected = (await modeInfo()).selected;
-  const isoShowsFront = showsOnly(await sceneDisplay(), "front-view");
-  const isoBoxes = await widgetBoxes();
-  console.log(`view mode iso: selected ${isoSelected}; front shown ${isoShowsFront}; widgets unmoved ${isoBoxes === modeBoxesBefore}`);
-  if (isoSelected !== "Iso" || !isoShowsFront || isoBoxes !== modeBoxesBefore) {
-    console.error("FAIL: picking Iso should highlight it, keep Front View shown and move no widget");
+  await page.locator('#view-mode-picker [data-value="open"]').click();
+  const openSelected = (await modeInfo()).selected;
+  const openShowsFront = showsOnly(await sceneDisplay(), "front-view");
+  const openBoxes = await widgetBoxes();
+  console.log(`view mode open: selected ${openSelected}; front shown ${openShowsFront}; widgets unmoved ${openBoxes === modeBoxesBefore}`);
+  if (openSelected !== "open" || !openShowsFront || openBoxes !== modeBoxesBefore) {
+    console.error("FAIL: picking open should highlight it, keep Front View shown and move no widget");
     exitCode = 1;
   }
-  await page.screenshot({ path: path.join(outDir, "screenshot-view-mode-iso.png") });
-  console.log(`screenshot: ${path.join(outDir, "screenshot-view-mode-iso.png")}`);
+  await page.screenshot({ path: path.join(outDir, "screenshot-view-mode-open.png") });
+  console.log(`screenshot: ${path.join(outDir, "screenshot-view-mode-open.png")}`);
   // The view mode carries over on a view change (see changeView): still
-  // Iso in Top View and back in Front View.
+  // open in Top View and back in Front View.
   await viewRows.nth(1).click();
   const modeInTop = (await modeInfo()).selected;
   await viewRows.nth(0).click();
   const modeBackInFront = (await modeInfo()).selected;
   console.log(`view mode after view changes: top ${modeInTop}, front ${modeBackInFront}`);
-  if (modeInTop !== "Iso" || modeBackInFront !== "Iso") {
-    console.error("FAIL: the view mode should stay Iso across view changes");
+  if (modeInTop !== "open" || modeBackInFront !== "open") {
+    console.error("FAIL: the view mode should stay open across view changes");
     exitCode = 1;
   }
-  await page.locator('#view-mode-picker [data-value="basic"]').click();
-  if ((await modeInfo()).selected !== "Basic") {
-    console.error("FAIL: picking Basic should highlight it again");
+  await page.locator('#view-mode-picker [data-value="closed"]').click();
+  if ((await modeInfo()).selected !== "closed") {
+    console.error("FAIL: picking closed should highlight it again");
     exitCode = 1;
   }
   // The cell picked above (the black Triton at 2,8,1) carries into every
@@ -540,7 +575,7 @@ try {
   // `clickAt` is a grid square (col, row; 1,1 at the bottom left) and the
   // cell clicking it must select; `carriedAt` is the square of the CARRIED
   // cell, clicked afterwards to put the selection back.
-  // Front's big (flat) slice cell size in Iso, in SVG units; Top's and
+  // Front's big (flat) slice cell size in open, in SVG units; Top's and
   // Side's must match it.
   let frontFlatCell = null;
   // Top's least gap between neighboring exploded slabs' outlines, in SVG
@@ -571,11 +606,11 @@ try {
     return { shown: titles.map((el) => el.textContent),
       bottom: t?.getBoundingClientRect().bottom, gridTop };
   });
-  // Clicks the center of a slice view's square with the mouse, so a piece
+  // Clicks the center of a view's flat slice's square with the mouse, so a piece
   // icon drawn over it must let the click through to the square.
   const clickSquare = async (prefix, cols, col, row) => {
     const center = await page.evaluate(({ prefix, i }) => {
-      const r = document.querySelectorAll(`#${prefix}-slices .checkers polygon`)[i].getBoundingClientRect();
+      const r = document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`)[i].getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }, { prefix, i: (row - 1) * cols + (col - 1) });
     await page.mouse.click(center.x, center.y);
@@ -583,6 +618,8 @@ try {
 
   let flatIconSize = null;
   const boxesBefore = await widgetBoxes();
+  // The checks up to the view mode ones run in closed, on each view's flat
+  // slice (the selected plane seen straight on).
   for (const { row, label, prefix, cells, pieces, field, cols, clickAt, carriedAt, expected } of SLICE_CHECKS) {
     await viewRows.nth(row).click();
     const display = await sceneDisplay();
@@ -607,10 +644,10 @@ try {
       exitCode = 1;
     }
     const counts = await page.evaluate((prefix) => ({
-      cells: document.querySelectorAll(`#${prefix}-slices .checkers polygon`).length,
-      pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
+      cells: document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`).length,
+      pieces: document.querySelectorAll(`#${prefix}-slices [data-flat] .pieces > g`).length,
     }), prefix);
-    const size = await iconSize(`#${prefix}-slices .pieces > g`);
+    const size = await iconSize(`#${prefix}-slices [data-flat] .pieces > g`);
     flatIconSize ??= size;
     console.log(`${prefix}: ${counts.cells} cells, ${counts.pieces} pieces; icon size ${size}; widgets unmoved: ${boxes === boxesBefore}`);
     if (counts.cells !== cells || counts.pieces !== pieces) {
@@ -637,8 +674,8 @@ try {
     // the first square's fill must change; moving back restores it. In
     // Front, rank 3 is empty, so its pieces must be redrawn as none.
     const planeInfo = () => page.evaluate((prefix) => ({
-      fill: document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("fill"),
-      pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
+      fill: document.querySelector(`#${prefix}-slices [data-flat] .checkers polygon`).getAttribute("fill"),
+      pieces: document.querySelectorAll(`#${prefix}-slices [data-flat] .pieces > g`).length,
     }), prefix);
     const start = expected[field];
     const atStart = await planeInfo();
@@ -660,10 +697,10 @@ try {
       exitCode = 1;
     }
 
-    // Diagonals carried in on, so the overlay is already shown; toggle it
-    // off and back on, leaving it on so the state checks are unaffected.
+    // Diagonals carried in on, so the overlay is already shown, and
+    // clicking the inactive toggle must leave it shown.
     const viewDiag = () => page.evaluate((prefix) => {
-      const gs = [...document.querySelectorAll(`#${prefix}-slices .diag-squares`)];
+      const gs = [...document.querySelectorAll(`#${prefix}-slices [data-flat] .diag-squares`)];
       const rects = gs.flatMap((g) => [...g.querySelectorAll("polygon")]);
       return { display: [...new Set(gs.map((g) => g.getAttribute("display")))].join(","), count: rects.length,
         colors: [...new Set(rects.map((r) => r.getAttribute("stroke")))] };
@@ -672,15 +709,13 @@ try {
     if (prefix === "front") await checkCell("front, diagonals on", { diag: "#b300b3" });
     await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-diag-on.png`) });
     console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-diag-on.png`)}`);
-    await diagButton.click();
-    const diagOff = await viewDiag();
-    await diagButton.click();
-    const diagBack = await viewDiag();
-    console.log(`${prefix} diag overlay: ${diagOn.display} -> ${diagOff.display} -> ${diagBack.display}; ${diagOn.count} squares; colors ${diagOn.colors.join(" | ")}`);
-    if (diagOn.display !== "inline" || diagOff.display !== "none" || diagBack.display !== "inline"
+    await clickDiagToggle();
+    const diagAfter = await viewDiag();
+    console.log(`${prefix} diag overlay: ${diagOn.display} -> ${diagAfter.display}; ${diagOn.count} squares; colors ${diagOn.colors.join(" | ")}`);
+    if (diagOn.display !== "inline" || diagAfter.display !== "inline"
         || diagOn.count !== cells
         || JSON.stringify([...diagOn.colors].sort()) !== JSON.stringify([...diagColors].sort())) {
-      console.error(`FAIL: ${label} should show its carried-over diag squares in Front's colors, and the toggle should hide and re-show them`);
+      console.error(`FAIL: ${label} should show its carried-over diag squares in Front's colors, and clicking the inactive toggle should leave them shown`);
       exitCode = 1;
     }
 
@@ -725,7 +760,8 @@ try {
       exitCode = 1;
     }
 
-    // The plane picker (right of the grid) shows the view's field max..1
+    // The plane picker (right of the slabs; Side's flat slice reaches under
+    // it) shows the view's field max..1
     // and highlights the current one; its up arrow moves the plane one up
     // (or, at the top, does nothing), and clicking a numeral jumps to it.
     const pickerSel = `#${prefix}-plane-picker`;
@@ -741,14 +777,14 @@ try {
         caption: caption.textContent, captionRotate: caption.getAttribute("transform").startsWith("rotate(90 "),
         rightOfGrid: g.getBoundingClientRect().left > unionBox(gridSel).right,
       };
-    }, { pickerSel, gridSel: `#${prefix}-slices .checkers` });
+    }, { pickerSel, gridSel: `#${prefix}-slices [data-plane] .checkers` });
     const max = PICKER_ORDER[field].length;
     const wantNumerals = Array.from({ length: max }, (_, i) => String(max - i)).join("");
     const info = await pickerInfo();
     console.log(`${prefix} plane picker: ${JSON.stringify(info)}`);
     if (info.numerals !== wantNumerals || info.selected !== String(start) || info.highlights !== 1
         || info.caption !== field.toUpperCase() || !info.captionRotate || !info.rightOfGrid) {
-      console.error(`FAIL: ${label} plane picker should show ${wantNumerals} with ${start} highlighted and a rotated ${field.toUpperCase()} caption, right of the grid`);
+      console.error(`FAIL: ${label} plane picker should show ${wantNumerals} with ${start} highlighted and a rotated ${field.toUpperCase()} caption, right of the slabs`);
       exitCode = 1;
     }
     const upTo = Math.min(start + 1, max);
@@ -771,37 +807,22 @@ try {
     await page.locator(`${pickerSel} [data-value="${start}"]`).click();
     await checkState(`${prefix} after plane picker back to ${start}`, expected);
 
-    // In Iso view mode, Front, Top and Side explode (below). Basic puts the
-    // square grid back.
-    const gridShape = () => page.evaluate((prefix) => {
-      const pts = document.querySelector(`#${prefix}-slices .checkers polygon`).getAttribute("points")
-        .split(" ").map((p) => p.split(",").map(Number));
-      const deg = ([x0, y0], [x1, y1]) => Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
-      const box = (id) => document.getElementById(id).getBoundingClientRect();
-      return {
-        rowLine: deg(pts[0], pts[1]), colLine: deg(pts[0], pts[3]), colLineDx: pts[3][0] - pts[0][0],
-        titleBottom: box(`${prefix}-subtitle`).bottom, gridTop: unionBox(`#${prefix}-slices .checkers`).top,
-        gridRight: unionBox(`#${prefix}-slices .checkers`).right, gridLeft: unionBox(`#${prefix}-slices .checkers`).left,
-        gridBottom: unionBox(`#${prefix}-slices .checkers`).bottom, pickerLeft: box(`${prefix}-plane-picker`).left,
-        pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
-        points: [...document.querySelectorAll(`#${prefix}-slices .checkers polygon, #${prefix}-slices .diag-squares polygon`)]
-          .map((p) => p.getAttribute("points")).join(" | "),
-      };
+    // The flat slice is upright, in every view.
+    const flatShape = await page.evaluate((prefix) => {
+      const polys = document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`);
+      const p = polys[0].getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
+      const b = unionBox(`#${prefix}-slices [data-flat] .checkers`);
+      return { rowDy: p[1][1] - p[0][1], colDx: p[3][0] - p[0][0], ratio: (b.bottom - b.top) / (b.right - b.left) };
     }, prefix);
-    // Top View in Basic is upright like the others, 5 files wide and 8
-    // ranks tall.
-    if (isTop) {
-      const topBasic = await gridShape();
-      const ratio = (topBasic.gridBottom - topBasic.gridTop) / (topBasic.gridRight - topBasic.gridLeft);
-      console.log(`top basic: row line ${topBasic.rowLine.toFixed(2)} deg, column dx ${topBasic.colLineDx.toFixed(2)}, height/width ${ratio.toFixed(3)} (want 1.6)`);
-      if (Math.abs(topBasic.rowLine) > 0.01 || Math.abs(topBasic.colLineDx) > 0.01 || Math.abs(ratio - 8 / 5) > 0.02) {
-        console.error("FAIL: Top View in Basic should draw an upright grid 5 cells wide and 8 tall");
-        exitCode = 1;
-      }
+    const wantRatio = cells / cols / cols;
+    console.log(`${prefix} flat slice: row dy ${flatShape.rowDy.toFixed(2)}, column dx ${flatShape.colDx.toFixed(2)}, height/width ${flatShape.ratio.toFixed(3)} (want ${wantRatio.toFixed(3)})`);
+    if (Math.abs(flatShape.rowDy) > 0.01 || Math.abs(flatShape.colDx) > 0.01 || Math.abs(flatShape.ratio - wantRatio) > 0.02) {
+      console.error(`FAIL: ${label}'s flat slice should be an upright grid`);
+      exitCode = 1;
     }
-    await page.locator('#view-mode-picker [data-value="iso"]').click();
+    await page.locator('#view-mode-picker [data-value="open"]').click();
     if (isTop || prefix === "side") {
-      // Iso: Top and Side draw all 5 planes (levels or files; 40 squares
+      // open: Top and Side draw all 5 planes (levels or files; 40 squares
       // each, one `.slice` group each, ordered by `data-plane`, plane 5
       // first) and then the selected plane flat (a 6th group, `data-flat`),
       // each slab with 13 edge polygons. Top: slanted slabs stacked top to
@@ -817,8 +838,8 @@ try {
       // and left of the separator. Pieces: every piece, plus the selected
       // plane's again in the flat slice. Clicking a square in another
       // plane's slice selects only that plane; in the selected slice or the
-      // flat slice it selects the cell. Iso-X animates (see
-      // checkIsoXAnimation).
+      // flat slice it selects the cell. See checkModes for the
+      // other modes.
       const sepX = (await separatorInfo()).x;
       const topInfo = () => page.evaluate(({ prefix, cornerIndex }) => {
         const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
@@ -919,13 +940,13 @@ try {
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
       };
-      console.log(`${prefix} iso: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; flat gap ${flatGap.toFixed(1)}; picker gap ${pickerGap.toFixed(1)}, arrow top ${t.pickerArrowTop.toFixed(1)} (slab ${row[0].top.toFixed(1)}); ${JSON.stringify(checks)}`);
+      console.log(`${prefix} open: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; flat gap ${flatGap.toFixed(1)}; picker gap ${pickerGap.toFixed(1)}, arrow top ${t.pickerArrowTop.toFixed(1)} (slab ${row[0].top.toFixed(1)}); ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in Iso should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 45 degrees"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
+        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 45 degrees"}), the selected one haloed, the selected ${field} flat at the ${isTop ? "lower left" : "lower right"}, title above and picker right`);
         exitCode = 1;
       }
-      await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-iso.png`) });
-      console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-iso.png`)}`);
+      await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-open.png`) });
+      console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-open.png`)}`);
       // Clicks: the slice groups are plane 5..1, then the flat slice (6th).
       const clickIn = async (groupIndex, col, row) => {
         const c = await page.evaluate(({ prefix, groupIndex, i }) => {
@@ -936,26 +957,26 @@ try {
         await page.mouse.click(c.x, c.y);
       };
       await clickIn(0, 2, 3);
-      await checkState(`${prefix} iso after clicking a square in ${field} 5's slice`, { ...expected, [field]: 5 });
+      await checkState(`${prefix} open after clicking a square in ${field} 5's slice`, { ...expected, [field]: 5 });
       const moved = await topInfo();
       const b0 = moved.boxes[0], hm = moved.haloSlab;
       const haloMoved = hm && hm.left < b0.left && hm.right > b0.right && hm.top < b0.top && hm.bottom > b0.bottom;
       await clickIn(0, clickAt.col, clickAt.row);
-      await checkState(`${prefix} iso after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, [field]: 5 });
+      await checkState(`${prefix} open after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, [field]: 5 });
       await page.locator(`#${prefix}-plane-picker [data-value="${expected[field]}"]`).click();
       await clickIn(5, carriedAt.col, carriedAt.row);
-      await checkState(`${prefix} iso after clicking the carried cell in the flat slice`, expected);
+      await checkState(`${prefix} open after clicking the carried cell in the flat slice`, expected);
       if (!haloMoved) {
-        console.error(`FAIL: ${label} in Iso should move the halo to ${field} 5's slice when it is picked`);
+        console.error(`FAIL: ${label} in open should move the halo to ${field} 5's slice when it is picked`);
         exitCode = 1;
       }
-      // Iso-X: Top and Side animate like Front View.
-      await checkIsoXAnimation(prefix, { label, slabs: 5, squares: 240, edges: 65 });
+      // The other modes, as in Front View.
+      await checkModes(prefix, { label, slabs: 5, squares: 240, edges: 65, field, expected });
     } else {
-      // Iso: Front draws all 8 rank
+      // open: Front draws all 8 rank
       // slices (25 squares each, rank 8 first), left to right along an axis
       // tilted 20 degrees clockwise (down to the right), not touching, each an
-      // Iso slice (row lines -20 degrees, column lines vertical), all the same
+      // slanted slice (row lines -20 degrees, column lines vertical), all the same
       // size, the selected rank's surrounded by a halo about half a cell wide
       // (#front-halo, behind the slabs), with every rank's pieces; the
       // subtitle above them and the plane picker right of them, left of the
@@ -1049,19 +1070,19 @@ try {
         const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 20) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
         const equal = widths.every((w) => Math.abs(w - widths[0]) < 0.5);
         totalPieces ??= x.slicePieces.reduce((a, b) => a + b, 0);
-        console.log(`front iso (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (all ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
+        console.log(`front open (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (all ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
         const rankPieces = x.slicePieces[selIdx];
         if (x.squares !== 225 || x.slices.length !== 8 || !equal || !ordered
             || Math.abs(axisDeg - 20) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
             || !(x.checkersRight < x.pickerLeft) || !(x.pickerRight < x.sepX)) {
-          console.error(`FAIL: Front View in Iso (${name}) should show 8 separate Iso rank slices, rank 8 first, along a +20 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
+          console.error(`FAIL: Front View in open (${name}) should show 8 separate rank slices, rank 8 first, along a +20 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
           exitCode = 1;
         }
         const slabsClear = x.edgeSlabs.length === 8 && x.edgeSlabs.every((e, i) =>
           e.minX < x.slices[i].minX && (i === 0 || e.minX > x.slices[i - 1].maxX));
-        console.log(`front iso (${name}) slabs: ${x.edges} edge polygons; clear of each other ${slabsClear}`);
+        console.log(`front open (${name}) slabs: ${x.edges} edge polygons; clear of each other ${slabsClear}`);
         if (x.edges !== 80 || !slabsClear) {
-          console.error(`FAIL: Front View in Iso (${name}) should draw each of the 8 slices as a slab (10 edge polygons each) not touching the previous one`);
+          console.error(`FAIL: Front View in open (${name}) should draw each of the 8 slices as a slab (10 edge polygons each) not touching the previous one`);
           exitCode = 1;
         }
         // The halo surrounds the selected slab (face plus edges) by about half
@@ -1070,18 +1091,18 @@ try {
         const h = x.halo;
         const margins = h ? [slab.minX - h.minX, h.maxX - slab.maxX, slab.minY - h.minY, h.maxY - slab.maxY] : [];
         const haloOk = h && margins.every((m) => Math.abs(m - x.cell / 2) < 0.5);
-        console.log(`front iso (${name}) halo: ${h ? `margins ${margins.map((m) => m.toFixed(2)).join(" ")} (cell ${x.cell.toFixed(2)})` : "missing"}`);
+        console.log(`front open (${name}) halo: ${h ? `margins ${margins.map((m) => m.toFixed(2)).join(" ")} (cell ${x.cell.toFixed(2)})` : "missing"}`);
         if (!haloOk) {
-          console.error(`FAIL: Front View in Iso (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
+          console.error(`FAIL: Front View in open (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
           exitCode = 1;
         }
         // The row sits high: its title level with Top View's, and the plane
         // picker centered on the row's height.
         const rowTop = Math.min(x.checkersTop, x.edgesTop);
         const pickerMid = (x.pickerTop + x.pickerBottom) / 2, rowMid = (rowTop + x.checkersBottomRow) / 2;
-        console.log(`front iso (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); picker center ${pickerMid.toFixed(1)}, row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
+        console.log(`front open (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); picker center ${pickerMid.toFixed(1)}, row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
         if (Math.abs(x.frontTitleY - x.topTitleY) > 1 || Math.abs(pickerMid - rowMid) > 1) {
-          console.error(`FAIL: Front View in Iso (${name}) should put its title level with Top View's and center the plane picker on the row's height`);
+          console.error(`FAIL: Front View in open (${name}) should put its title level with Top View's and center the plane picker on the row's height`);
           exitCode = 1;
         }
         const f = x.flat;
@@ -1090,22 +1111,22 @@ try {
         // The flat slice has a halo as wide as the slab's.
         const fh2 = x.flatHalo;
         const flatMargins = fh2 ? [f.minX - fh2.minX, fh2.maxX - f.maxX, f.minY - fh2.minY, fh2.maxY - f.maxY] : [];
-        console.log(`front iso (${name}) flat halo: ${fh2 ? `margins ${flatMargins.map((m) => m.toFixed(2)).join(" ")}` : "missing"}`);
+        console.log(`front open (${name}) flat halo: ${fh2 ? `margins ${flatMargins.map((m) => m.toFixed(2)).join(" ")}` : "missing"}`);
         if (!fh2 || !flatMargins.every((m) => Math.abs(m - x.cell / 2) < 0.5)) {
-          console.error(`FAIL: Front View in Iso (${name}) should surround the flat slice with a halo as wide as the selected slab's`);
+          console.error(`FAIL: Front View in open (${name}) should surround the flat slice with a halo as wide as the selected slab's`);
           exitCode = 1;
         }
         const clear = x.slices.every((sl) => sl.minX >= f.maxX || sl.maxY < f.minY);
-        console.log(`front iso (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
+        console.log(`front open (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; left ${f.minX.toFixed(1)} (row ${x.edgeSlabs[0].minX.toFixed(1)}); below the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
             || Math.abs(f.minX - x.edgeSlabs[0].minX) > 0.5 || !clear || x.flatPieces !== rankPieces) {
-          console.error(`FAIL: Front View in Iso (${name}) should also draw rank ${selectedRank} flat (a square grid) at 80% size, left-aligned with rank 8's slab, below the row, with its pieces`);
+          console.error(`FAIL: Front View in open (${name}) should also draw rank ${selectedRank} flat (a square grid) at 80% size, left-aligned with rank 8's slab, below the row, with its pieces`);
           exitCode = 1;
         }
       };
       await checkExploded(CARRIED.rank, `rank ${CARRIED.rank} selected`);
-      await page.screenshot({ path: path.join(outDir, "screenshot-front-iso.png") });
-      console.log(`screenshot: ${path.join(outDir, "screenshot-front-iso.png")}`);
+      await page.screenshot({ path: path.join(outDir, "screenshot-front-open.png") });
+      console.log(`screenshot: ${path.join(outDir, "screenshot-front-open.png")}`);
       // Clicks the middle square (file 3, level 3) of the slice at index
       // `i` (rank 8 - i): square index i * 25 + 2 * 5 + 2.
       const clickMiddle = async (i) => {
@@ -1116,10 +1137,10 @@ try {
         await page.mouse.click(target.x, target.y);
       };
       await clickMiddle(3);
-      await checkState("front iso after clicking rank 5's (small) slice", { ...expected, rank: 5 });
+      await checkState("front open after clicking rank 5's (small) slice", { ...expected, rank: 5 });
       await checkExploded(5, "rank 5 selected");
       await clickMiddle(3);
-      await checkState("front iso after clicking rank 5's (haloed) slice", { ...expected, level: 3, rank: 5, file: 3 });
+      await checkState("front open after clicking rank 5's (haloed) slice", { ...expected, level: 3, rank: 5, file: 3 });
       // Clicking flat square (4, 2) selects file 4, level 2 of rank 5.
       {
         const target = await page.evaluate(() => {
@@ -1128,18 +1149,17 @@ try {
         });
         await page.mouse.click(target.x, target.y);
       }
-      await checkState("front iso after clicking the flat slice's square 4,2", { ...expected, level: 2, rank: 5, file: 4 });
-      await page.screenshot({ path: path.join(outDir, "screenshot-front-iso-rank5.png") });
-      console.log(`screenshot: ${path.join(outDir, "screenshot-front-iso-rank5.png")}`);
+      await checkState("front open after clicking the flat slice's square 4,2", { ...expected, level: 2, rank: 5, file: 4 });
+      await page.screenshot({ path: path.join(outDir, "screenshot-front-open-rank5.png") });
+      console.log(`screenshot: ${path.join(outDir, "screenshot-front-open-rank5.png")}`);
       await page.locator('#front-plane-picker [data-value="8"]').click();
       await clickSquare(prefix, cols, carriedAt.col, carriedAt.row);
-      await checkState("front back in iso, carried cell restored", expected);
-      await checkIsoXAnimation("front", { label: "Front View", slabs: 8, squares: 225, edges: 80 });
+      await checkState("front back in open, carried cell restored", expected);
+      await checkModes("front", { label: "Front View", slabs: 8, squares: 225, edges: 80, field, expected });
     }
-    await page.locator('#view-mode-picker [data-value="basic"]').click();
-    const basic = await gridShape();
-    if (Math.abs(basic.rowLine) > 0.01 || Math.abs(basic.colLineDx) > 0.01) {
-      console.error(`FAIL: ${label} back in Basic should draw a square grid`);
+    await page.locator('#view-mode-picker [data-value="closed"]').click();
+    if ((await page.evaluate((prefix) => document.getElementById(`${prefix}-view`).getAttribute("data-explode-fraction"), prefix)) !== "0.000") {
+      console.error(`FAIL: ${label} back in closed should show the closed cube`);
       exitCode = 1;
     }
   }
