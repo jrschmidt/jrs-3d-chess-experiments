@@ -92,6 +92,11 @@ const onDisplayChange = (e) => {
 
 const NOT_IMPLEMENTED_COLOR = "#33cc33";
 
+// A thin green outline tracing the viewBox's edges: a layout aid while the
+// big view's arrangement is reworked.
+const MARGIN_COLOR = "#33cc33";
+const MARGIN_STROKE_WIDTH = PITCH * 0.02;
+
 // Two large green lines, "THIS VIEW" / "NOT IMPLEMENTED", centered on the
 // view area (see viewAreaBounds; pass it before the widgets are merged in).
 // Shown in place of a view, so the viewBox — and every widget's position —
@@ -170,9 +175,12 @@ const buildControls = (bbox, colLeft, state) => {
   };
 };
 
+// The viewBox's padding around the bbox.
+const VIEWBOX_PAD = PITCH * 0.6;
+
 // Returns the viewBox rect.
 const fitViewBox = (svg, bbox) => {
-  const pad = PITCH * 0.6;
+  const pad = VIEWBOX_PAD;
   const vbX = bbox.minX - pad, vbY = bbox.minY - pad;
   const vbW = (bbox.maxX - bbox.minX) + pad * 2, vbH = (bbox.maxY - bbox.minY) + pad * 2;
   svg.setAttribute("viewBox", `${vbX} ${vbY} ${vbW} ${vbH}`);
@@ -209,8 +217,13 @@ export const buildScene = () => {
   const hLineY = column.rowBottom + SEPARATOR_GAP;
   const dock = { minX: column.minX, maxX: column.maxX, minY: hLineY + SEPARATOR_GAP, maxY: areaBbox.maxY };
 
+  // The viewBox's vertical extent, known already: no widget extends the bbox
+  // vertically past the view area (see buildControls). Top View's open stack
+  // spans it (see buildSliceView).
+  const outerY = { minY: areaBbox.minY - VIEWBOX_PAD, maxY: areaBbox.maxY + VIEWBOX_PAD };
+
   // Append order is paint order.
-  views = buildSliceViews(areaBbox, state, dock);
+  views = buildSliceViews(areaBbox, state, dock, outerY);
   for (const controller of Object.values(views)) {
     svg.appendChild(controller.el);
   }
@@ -220,6 +233,17 @@ export const buildScene = () => {
 
   for (const w of column.widgets) svg.appendChild(w.el);
   const vb = fitViewBox(svg, bbox);
+  // Inset by half the stroke so all of it shows inside the viewBox.
+  const mw = MARGIN_STROKE_WIDTH;
+  svg.appendChild(svgEl("rect", {
+    id: "display-margin",
+    x: vb.x + mw / 2, y: vb.y + mw / 2,
+    width: vb.width - mw, height: vb.height - mw,
+    fill: "none",
+    stroke: MARGIN_COLOR,
+    "stroke-width": mw,
+    "pointer-events": "none",
+  }));
   svg.appendChild(buildSeparatorLine(sepX, vb.y, vb.y + vb.height, "widget-separator"));
   svg.appendChild(buildHorizontalLine(sepX, vb.x + vb.width, hLineY, "widget-hseparator"));
 

@@ -205,9 +205,10 @@ const SLICE_VIEWS = {
       depth: { x: 0, y: 1 },
       faces: [{ edge: "bottom", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
       flatCorner: "bottom-right",
-      // Docked (no title above the row), the stack starts at the view
-      // area's top, using the room the title had.
-      fillTop: true,
+      // Docked (no title above the row), the open stack spans the
+      // viewBox's whole height (the view area plus its padding, less the
+      // halo's width), so its slabs come out about as large as Front's.
+      fillHeight: true,
     },
   },
 };
@@ -339,7 +340,9 @@ const forEachSliceSquare = (config, fn) => {
 // it, all laid out at natural size, then scaled by dock.scale, bottom-aligned
 // to dock.maxY and centered on the rect. The slabs then get the whole bbox.
 // Without it they're placed around the slabs (the code is kept for that).
-const buildSliceView = (config, bbox, state, dock) => {
+// `outerY` ({ minY, maxY }) is the viewBox's vertical extent, for
+// `explode.fillHeight`.
+const buildSliceView = (config, bbox, state, dock, outerY) => {
   const center = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
   const el = svgEl("g", { id: config.id, display: "none" });
   // The selected plane, and the one the slices are laid out for, as of the
@@ -444,10 +447,16 @@ const buildSliceView = (config, bbox, state, dock) => {
     const tx = (dock.minX + dock.maxX) / 2, ty = dock.maxY - dockH * dock.scale;
     dockGroup.setAttribute("transform", `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${dock.scale.toFixed(4)})`);
   }
-  // The open row's top: the top of an upright grid of RANK_MAX rows centered
-  // on the bbox, the same for every view, so their titles line up. Docked,
-  // with `explode.fillTop` (Top), the bbox's top instead: no title is above.
-  const rowTop = dock && config.explode.fillTop ? bbox.minY : center.y - RANK_MAX * PITCH / 2;
+  // The open row's top and bottom at slab scale s: the top of an upright
+  // grid of RANK_MAX rows centered on the bbox, the same for every view, so
+  // their titles line up, down to the bbox's bottom. Docked, with
+  // `explode.fillHeight` (Top), the viewBox's top and bottom (`outerY`)
+  // instead, inset by the selected slab's halo so it isn't clipped: no title
+  // is above.
+  const fillHeight = dock && outerY && config.explode.fillHeight;
+  const haloW = (s) => HALO_CELLS * PITCH * s;
+  const rowTopAt = (s) => fillHeight ? outerY.minY + haloW(s) : center.y - RANK_MAX * PITCH / 2;
+  const rowBottomAt = (s) => fillHeight ? outerY.maxY - haloW(s) : bbox.maxY;
   // The open row's right end (and a bottom-right flat slice's): a gap
   // left of the plane picker, moved to the bbox's right edge.
   // Docked, the picker isn't beside the row, so the row may reach the
@@ -461,8 +470,8 @@ const buildSliceView = (config, bbox, state, dock) => {
   // included) EXPLODE_GAP apart in x or y (with `explode.outlineGap`,
   // their outlines that far apart), as large as fits in the box from
   // the bbox's left edge to a gap left of the plane picker (moved to the
-  // bbox's right edge) and from `rowTop` (so the titles line up)
-  // to the bbox's bottom while leaving room for the flat slice at
+  // bbox's right edge) and from `rowTopAt` (so the titles line up)
+  // to `rowBottomAt` while leaving room for the flat slice at
   // FLAT_SCALE (clear of the slabs all the way from closed to open),
   // right-aligned in it (`explode.alignLeft`: left-aligned); then the
   // selected plane flat (see flatSlice). `spread` is how much farther apart
@@ -496,14 +505,14 @@ const buildSliceView = (config, bbox, state, dock) => {
       Math.abs(axis.x) > 1e-9 ? (unitW * s + EXPLODE_GAP) / Math.abs(axis.x) : Infinity,
       Math.abs(axis.y) > 1e-9 ? (unitH * s + EXPLODE_GAP) / Math.abs(axis.y) : Infinity);
     // The row at scale s: its slab centers on the axis through the origin,
-    // then moved into place: top at rowTop, right end against the picker gap
+    // then moved into place: top at rowTopAt(s), right end against the picker gap
     // (`explode.alignLeft`: left end at the bbox's left edge).
     const rowAt = (s, step) => {
       const full = planes.map((p, i) => (
         { plane: p, center: { x: i * step * axis.x, y: i * step * axis.y }, scale: s, slab: true }));
       const fullExt = extent(full.flatMap(slabCorners));
       const dx = alignLeft ? availMinX - fullExt.minX : availMaxX - fullExt.maxX;
-      const dy = rowTop - fullExt.minY;
+      const dy = rowTopAt(s) - fullExt.minY;
       return full.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
     };
     // How far apart neighboring slabs' centers are along the axis
@@ -521,7 +530,7 @@ const buildSliceView = (config, bbox, state, dock) => {
     const fits = (s) => {
       const step = stepAt(s);
       return unitW * s + (n - 1) * step * Math.abs(axis.x) <= availMaxX - availMinX
-        && unitH * s + (n - 1) * step * Math.abs(axis.y) <= bbox.maxY - rowTop
+        && unitH * s + (n - 1) * step * Math.abs(axis.y) <= rowBottomAt(s) - rowTopAt(s)
         && leavesFlatRoom(rowAt(s, step), step);
     };
     let lo = 0, hi = 1;
@@ -848,7 +857,7 @@ const buildSliceView = (config, bbox, state, dock) => {
 // column), each view's title, plane picker and flat slice go there instead
 // (see buildSliceView), all at one scale, the largest up to 1 at which the
 // tallest and the widest view's fit, so they match from view to view.
-export const buildSliceViews = (bbox, state, dock) => {
+export const buildSliceViews = (bbox, state, dock, outerY) => {
   let scaledDock;
   if (dock) {
     const configs = Object.values(SLICE_VIEWS);
@@ -860,6 +869,6 @@ export const buildSliceViews = (bbox, state, dock) => {
     scaledDock = { ...dock, scale };
   }
   return Object.fromEntries(Object.entries(SLICE_VIEWS).map(
-    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state, scaledDock)],
+    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state, scaledDock, outerY)],
   ));
 };

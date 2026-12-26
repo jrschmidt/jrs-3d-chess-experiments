@@ -905,8 +905,11 @@ try {
           pieces: document.querySelectorAll(`#${prefix}-view .pieces > g`).length,
           flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
           subtitleTop: rect(document.getElementById(`${prefix}-subtitle`)).top,
-          // The view area's top: the viewBox's top plus its padding (0.6 PITCH).
-          areaTop: rect(document.getElementById("widget-separator")).top + 42 * document.getElementById("scene").getScreenCTM().a,
+          // The viewBox's top and bottom (the separator's ends), and its
+          // padding around the view area (0.6 PITCH) on screen.
+          vbTop: rect(document.getElementById("widget-separator")).top,
+          vbBottom: rect(document.getElementById("widget-separator")).bottom,
+          vbPad: 42 * document.getElementById("scene").getScreenCTM().a,
           picker: rect(document.getElementById(`${prefix}-plane-picker`)),
         };
       }, { prefix, cornerIndex: (40 / cols - 1) * cols });
@@ -947,9 +950,13 @@ try {
         title: t.subtitleTop > hLineY,
         picker: t.picker.left > sepX && t.picker.top > hLineY && !overlaps(t.picker, flat),
         slabsLeft: row.every((b) => b.right < sepX),
-        // Top's stack starts at the view area's top (docked, no title above;
-        // `explode.fillTop`).
-        fillTop: !isTop || Math.abs(row[0].top - t.areaTop) < 2,
+        // Top's open stack spans the viewBox's height, past the view area's
+        // top and bottom, inset equally (by the halo) at both ends (docked,
+        // no title above; `explode.fillHeight`).
+        fillHeight: !isTop || (() => {
+          const above = row[0].top - t.vbTop, below = t.vbBottom - row[4].bottom;
+          return above > 0 && below > 0 && above < t.vbPad / 2 && Math.abs(above - below) < 2;
+        })(),
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,

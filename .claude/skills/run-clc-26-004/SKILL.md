@@ -142,8 +142,9 @@ CWD. It:
    has its own transform). Top and Side in open must draw their 5 planes (levels / files)
    exploded: 6 `.slice` groups of 40 squares (planes 5..1, then the
    selected plane flat), 13 edge polygons per slab. Top: a left-aligned
-   vertical stack starting at the view area's top (the viewBox's top plus
-   0.6 PITCH, within 2 px: `explode.fillTop`, since no title is above it),
+   vertical stack spanning the viewBox's height, past the view area's top
+   and bottom, inset equally at both ends (within 2 px) by less than half
+   the 0.6 PITCH padding (`explode.fillHeight`, since no title is above it),
    the flat slice docked, upright, taller than
    wide with rank 8, file 1 at its top left. Side: as in the cube, files
    5..1 from the upper right down to the lower left (each next slab lower
@@ -292,7 +293,7 @@ top after plane picker down: widgets level 2, rank 8, file 1
 top after plane picker numeral 1: widgets level 1, rank 8, file 1
 top after plane picker back to 2: widgets level 2, rank 8, file 1
 top flat slice: row dy 0.00, column dx 0.00, height/width 1.600 (want 1.600)
-top open: squares 40,40,40,40,40,40; edges 13,13,13,13,13,0; flat 41x65 (cell 8.2; 11.20 units, front 11.20); 120 pieces (all 100); outline gaps 30.5,30.5,30.5,30.5; {"squares":true,"edges":true,"separate":true,"gap":true,"tilt":true,"halo":true,"flat":true,"title":true,"picker":true,"slabsLeft":true,"fillTop":true,"pieces":true,"sameCell":true}
+top open: squares 40,40,40,40,40,40; edges 13,13,13,13,13,0; flat 41x65 (cell 8.2; 11.20 units, front 11.20); 120 pieces (all 100); outline gaps 30.5,30.5,30.5,30.5; {"squares":true,"edges":true,"separate":true,"gap":true,"tilt":true,"halo":true,"flat":true,"title":true,"picker":true,"slabsLeft":true,"fillHeight":true,"pieces":true,"sameCell":true}
 top open after clicking a square in level 5's slice: widgets level 5, rank 8, file 1
 top open after clicking square 2,7 in the selected slice: widgets level 5, rank 7, file 2
 top open after clicking the carried cell in the selected slice: widgets level 2, rank 8, file 1
@@ -317,7 +318,7 @@ side after plane picker down: widgets level 2, rank 8, file 1
 side after plane picker numeral 1: widgets level 2, rank 8, file 1
 side after plane picker back to 1: widgets level 2, rank 8, file 1
 side flat slice: row dy 0.00, column dx 0.00, height/width 0.625 (want 0.625)
-side open: squares 40,40,40,40,40,40; edges 13,13,13,13,13,0; flat 65x41 (cell 8.2; 11.20 units, front 11.20); 120 pieces (all 100); outline gaps 30.1,30.1,30.1,30.1; {"squares":true,"edges":true,"separate":true,"gap":true,"tilt":true,"halo":true,"flat":true,"title":true,"picker":true,"slabsLeft":true,"fillTop":true,"pieces":true,"sameCell":true}
+side open: squares 40,40,40,40,40,40; edges 13,13,13,13,13,0; flat 65x41 (cell 8.2; 11.20 units, front 11.20); 120 pieces (all 100); outline gaps 30.1,30.1,30.1,30.1; {"squares":true,"edges":true,"separate":true,"gap":true,"tilt":true,"halo":true,"flat":true,"title":true,"picker":true,"slabsLeft":true,"fillHeight":true,"pieces":true,"sameCell":true}
 side open after clicking a square in file 5's slice: widgets level 2, rank 8, file 5
 side open after clicking square 3,4 in the selected slice: widgets level 4, rank 6, file 5
 side open after clicking the carried cell in the selected slice: widgets level 2, rank 8, file 1
