@@ -44,10 +44,10 @@ import {
 //
 // Open, the slabs run from plane planeMax to plane 1 (front: left to right,
 // down at RANK_TILT_DEGREES; top: top to bottom; side: from the upper right down to
-// the lower left, as in the cube), all the same size, shrunk so the whole
-// set fits from the top of an upright 8-rank grid centered on the bbox to
-// the bottom, left of the plane picker (and right-aligned against it; side:
-// at the bbox's left edge). Closed, neighboring slabs are one cell apart
+// the lower left, as in the cube), all the same size. Every view uses the
+// same slab scale and puts the closed cube's center on the same point (the
+// bbox's center), so all three close into the same cube, in the same place,
+// and expand from it (see openRowAt and buildSliceViews). Closed, neighboring slabs are one cell apart
 // along the depth (top: each level's top face right under the level above's
 // bottom). Each slice is drawn in its own group, back to front, so the
 // closed cube hides what's inside it.
@@ -59,8 +59,11 @@ import {
 // `slant.row`, up and to the left. Its face is the plane's face, and its
 // depth runs one cell along `explode.depth` (front: back, as in the cube;
 // top: down; side: toward file 5, up and to the right, as in the cube),
-// showing the `explode.faces` grid edges' side faces, one shaded
-// parallelogram per edge cell in that cell's checker color.
+// showing the `explode.faces` grid edges' side faces, one parallelogram per
+// edge cell in that cell's checker color. Each face is shaded as the cube
+// face it is (`explode.face` for the slab's own face, `cubeFace` for each side
+// face; CUBE_FACE_BRIGHTNESS), so the closed cube is shaded alike in every
+// view.
 //
 // The selected plane's slab is marked by a halo HALO_CELLS cells wide around
 // its outline, fading from white at its edge to the background, drawn behind
@@ -109,6 +112,8 @@ const FLAT_SCALE = 0.16;
 const DOCK_TITLE_BLOCK = PITCH * 0.9;
 const DOCK_GAP = PITCH * 0.2;
 const DOCK_TITLE_WIDTH = PITCH * 2.2;
+// The gap between the open row and the plane picker beside it (undocked).
+const PICKER_GAP = PITCH * 0.3;
 // The active animation, in ms: hold the closed cube, expand into the open
 // row, hold it, contract back into the cube; then again. The selected slab's
 // halo fades in over the last ACTIVE_HALO_FADE of the expansion, and out over
@@ -136,6 +141,9 @@ const explodeAt = (ms) => {
   const u = t / ACTIVE_CONTRACT;
   return { phase: "contract", f: 1 - easeInOut(u), halo: 1 - u };
 };
+// The brightness of each of the closed cube's visible faces, the same in
+// every view: its top (level 5), its front (rank 1) and its left (file 1).
+const CUBE_FACE_BRIGHTNESS = { top: 1, front: 0.8, left: 0.6 };
 // How the slabs rest in the view modes that don't animate.
 const RESTING = {
   closed: { phase: "static", f: 0, halo: 0 },
@@ -155,7 +163,8 @@ const SLICE_VIEWS = {
     explode: {
       axis: TOWARD_RANK_1,
       depth: opposite(TOWARD_RANK_1),
-      faces: [{ edge: "top", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
+      face: "front",
+      faces: [{ edge: "top", cubeFace: "top" }, { edge: "left", cubeFace: "left" }],
       flatCorner: "bottom-right",
     },
   },
@@ -179,11 +188,11 @@ const SLICE_VIEWS = {
     explode: {
       axis: opposite(TOWARD_FILE_5),
       depth: TOWARD_FILE_5,
-      faces: [{ edge: "top", brightness: 0.8 }, { edge: "right", brightness: 0.6 }],
+      face: "left",
+      faces: [{ edge: "top", cubeFace: "top" }, { edge: "right", cubeFace: "front" }],
       flatCorner: "bottom-right",
       outlineGap: SIDE_OUTLINE_GAP,
       flatGap: SIDE_FLAT_GAP,
-      alignLeft: true,
       pickerAtTop: true,
     },
   },
@@ -203,12 +212,9 @@ const SLICE_VIEWS = {
     explode: {
       axis: { x: 0, y: 1 },
       depth: { x: 0, y: 1 },
-      faces: [{ edge: "bottom", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
+      face: "top",
+      faces: [{ edge: "bottom", cubeFace: "front" }, { edge: "left", cubeFace: "left" }],
       flatCorner: "bottom-right",
-      // Docked (no title above the row), the open stack spans the
-      // viewBox's whole height (the view area plus its padding, less the
-      // halo's width), so its slabs come out about as large as Front's.
-      fillHeight: true,
     },
   },
 };
@@ -326,6 +332,135 @@ const forEachSliceSquare = (config, fn) => {
   }
 };
 
+// Slice geometry, shared by the views' layouts and buildSliceViews'
+// measuring. A placed slice is { plane, center, scale } plus `slab` or
+// `flat`. gridPointOf is the screen point at grid position (col, row) of a
+// slice: square (col, row) is centered on whole numbers, its corners on the
+// halves.
+const gridPointOf = (config, slice, col, row) => {
+  const st = slice.flat ? FLAT_STEPS : slabSteps(config);
+  const c = (col - (config.cols + 1) / 2) * slice.scale, r = (row - (config.rows + 1) / 2) * slice.scale;
+  return {
+    x: slice.center.x + c * st.col.x + r * st.row.x,
+    y: slice.center.y + c * st.col.y + r * st.row.y,
+  };
+};
+const outerCornersOf = (config, slice) => {
+  const left = 0.5, right = config.cols + 0.5, bottom = 0.5, top = config.rows + 0.5;
+  return [
+    gridPointOf(config, slice, left, bottom), gridPointOf(config, slice, right, bottom),
+    gridPointOf(config, slice, right, top), gridPointOf(config, slice, left, top),
+  ];
+};
+// A slab slice (`slab: true`) is, with `explode.depth`, one cell thick: its
+// screen depth vector (null when flat), and its outline's corners including
+// the back ones.
+const slabDepthOf = (config, slice) => {
+  const depth = slice.slab && config.explode.depth;
+  return depth ? { x: depth.x * PITCH * slice.scale, y: depth.y * PITCH * slice.scale } : null;
+};
+const slabCornersOf = (config, slice) => {
+  const pts = outerCornersOf(config, slice);
+  const d = slabDepthOf(config, slice);
+  if (!d) return pts;
+  return [...pts, ...pts.map((q) => ({ x: q.x + d.x, y: q.y + d.y }))];
+};
+const extent = (pts) => ({
+  minX: Math.min(...pts.map((q) => q.x)), maxX: Math.max(...pts.map((q) => q.x)),
+  minY: Math.min(...pts.map((q) => q.y)), maxY: Math.max(...pts.map((q) => q.y)),
+});
+const rowExtent = (config, row) => extent(row.flatMap((sl) => slabCornersOf(config, sl)));
+
+// At slab scale s, the distance along the axis between neighboring open
+// slabs' centers: the least that keeps their bounding boxes (slab depth
+// included) EXPLODE_GAP apart in x or y, or with `explode.outlineGap` (Side)
+// their outlines that far apart (found by bisection).
+const stepAt = (config, s) => {
+  const { axis, outlineGap } = config.explode;
+  const slabAt = (scale) => ({ center: { x: 0, y: 0 }, scale, slab: true });
+  if (outlineGap) {
+    const hull = convexHull(slabCornersOf(config, slabAt(s)));
+    const b = extent(hull);
+    let lo = 0, hi = Math.hypot(b.maxX - b.minX, b.maxY - b.minY) + outlineGap;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      const next = hull.map((q) => ({ x: q.x + mid * axis.x, y: q.y + mid * axis.y }));
+      if (polygonDistance(hull, next) >= outlineGap) hi = mid; else lo = mid;
+    }
+    return hi;
+  }
+  const unit = extent(slabCornersOf(config, slabAt(1)));
+  const unitW = unit.maxX - unit.minX, unitH = unit.maxY - unit.minY;
+  return Math.min(
+    Math.abs(axis.x) > 1e-9 ? (unitW * s + EXPLODE_GAP) / Math.abs(axis.x) : Infinity,
+    Math.abs(axis.y) > 1e-9 ? (unitH * s + EXPLODE_GAP) / Math.abs(axis.y) : Infinity);
+};
+// How far apart neighboring slabs' centers are along the axis closed.
+const touchingAt = (config, s) => {
+  const { axis, depth } = config.explode;
+  return depth ? Math.abs(axis.x * depth.x + axis.y * depth.y) * PITCH * s : 0;
+};
+// The open row at slab scale s: planes planeMax..1 along the axis, stepAt(s)
+// apart, placed so the closed cube's center (the mean of every slab's
+// corners, front and back; it stays put as the row explodes, see
+// applyExplode) is at `center`. Every view uses the same scale and center,
+// so they all close into the same cube.
+const openRowAt = (config, s, center) => {
+  const { axis } = config.explode;
+  const step = stepAt(config, s);
+  const row = Array.from({ length: config.planeMax }, (_, i) => ({
+    plane: config.planeMax - i, center: { x: i * step * axis.x, y: i * step * axis.y }, scale: s, slab: true,
+  }));
+  const pts = row.flatMap((sl) => slabCornersOf(config, sl));
+  const dx = center.x - pts.reduce((t, q) => t + q.x, 0) / pts.length;
+  const dy = center.y - pts.reduce((t, q) => t + q.y, 0) / pts.length;
+  return row.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
+};
+// `row` (open, `step` apart) at explode fraction f (see applyExplode).
+const rowDuring = (config, row, step, f) => row.map((sl, i) => {
+  const k = (f - 1) * (step - touchingAt(config, sl.scale)) * (i - (row.length - 1) / 2);
+  return { ...sl, center: { x: sl.center.x + k * config.explode.axis.x, y: sl.center.y + k * config.explode.axis.y } };
+});
+
+// The flat slice's size at scale 1, and whether it fits in `bbox`'s
+// `explode.flatCorner` at `scale` clear of `row`'s slabs (see flatSlice).
+const flatUnit = (config) => {
+  const unit = extent(outerCornersOf(config, { flat: true, center: { x: 0, y: 0 }, scale: 1 }));
+  return { unitW: unit.maxX - unit.minX, unitH: unit.maxY - unit.minY };
+};
+const flatFits = (config, bbox, row, scale) => {
+  const { unitW, unitH } = flatUnit(config);
+  const w = unitW * scale, h = unitH * scale;
+  // The least gaps beside and above it (`explode.flatGap`: wider, side).
+  const { flatGap = 0 } = config.explode;
+  const gap = Math.max(flatGap, EXPLODE_GAP);
+  const clearX = config.explode.flatCorner === "bottom-right"
+    ? (b) => b.maxX + gap <= bbox.maxX - w
+    : (b) => b.minX >= bbox.minX + w + gap;
+  return row.map((sl) => extent(slabCornersOf(config, sl)))
+    .every((b) => clearX(b) || b.maxY + gap <= bbox.maxY - h);
+};
+
+// The largest slab scale, up to 1, at which the view's open row, centered
+// on `center` (see openRowAt), fits inside the box `boxAt(s)` gives at
+// scale s; undocked, it must also leave room for the flat slice at
+// FLAT_SCALE, clear of the slabs all the way from closed to open.
+const fitScale = (config, bbox, center, boxAt, docked) => {
+  const phases = Array.from({ length: FLAT_CLEAR_STEPS + 1 }, (_, i) => i / FLAT_CLEAR_STEPS);
+  const fits = (s) => {
+    const row = openRowAt(config, s, center);
+    const b = rowExtent(config, row), box = boxAt(s), eps = 1e-6;
+    if (b.minX < box.minX - eps || b.maxX > box.maxX + eps || b.minY < box.minY - eps || b.maxY > box.maxY + eps) return false;
+    if (docked) return true;
+    const step = stepAt(config, s);
+    return phases.every((f) => flatFits(config, bbox, rowDuring(config, row, step, f), FLAT_SCALE));
+  };
+  let lo = 0, hi = 1;
+  if (fits(hi)) return hi;
+  for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+  return lo;
+};
+
 // Builds one slice view, centered on the view area's bbox (pass it before the
 // widgets are merged in), which it fits inside, so it doesn't extend the
 // bbox. layout places the slices; refresh colors the squares, draws the
@@ -340,9 +475,9 @@ const forEachSliceSquare = (config, fn) => {
 // it, all laid out at natural size, then scaled by dock.scale, bottom-aligned
 // to dock.maxY and centered on the rect. The slabs then get the whole bbox.
 // Without it they're placed around the slabs (the code is kept for that).
-// `outerY` ({ minY, maxY }) is the viewBox's vertical extent, for
-// `explode.fillHeight`.
-const buildSliceView = (config, bbox, state, dock, outerY) => {
+// `cube` ({ scale, center }) is the slab scale and the closed cube's center,
+// shared by every view (see buildSliceViews).
+const buildSliceView = (config, bbox, state, dock, cube) => {
   const center = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
   const el = svgEl("g", { id: config.id, display: "none" });
   // The selected plane, and the one the slices are laid out for, as of the
@@ -350,43 +485,14 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
   let plane = config.plane(state);
   let laidOutFor = null;
 
-  // A placed slice is { plane, center, scale } plus `slab` or `flat`.
-  // gridPoint is the screen point at grid position (col, row) of a slice:
-  // square (col, row) is centered on whole numbers, its corners on the
-  // halves.
-  const steps = slabSteps(config);
-  const gridPoint = (slice, col, row) => {
-    const st = slice.flat ? FLAT_STEPS : steps;
-    const c = (col - (config.cols + 1) / 2) * slice.scale, r = (row - (config.rows + 1) / 2) * slice.scale;
-    return {
-      x: slice.center.x + c * st.col.x + r * st.row.x,
-      y: slice.center.y + c * st.col.y + r * st.row.y,
-    };
-  };
+  // The slice geometry (see gridPointOf and the rest), for this view.
+  const gridPoint = (slice, col, row) => gridPointOf(config, slice, col, row);
   const squareCorners = (slice, col, row, k = 1) => [[-1, -1], [1, -1], [1, 1], [-1, 1]]
     .map(([dc, dr]) => gridPoint(slice, col + dc * k / 2, row + dr * k / 2));
   const left = 0.5, right = config.cols + 0.5, bottom = 0.5, top = config.rows + 0.5;
-  const outerCorners = (slice) => [
-    gridPoint(slice, left, bottom), gridPoint(slice, right, bottom),
-    gridPoint(slice, right, top), gridPoint(slice, left, top),
-  ];
-  // A slab slice (`slab: true`) is, with
-  // `explode.depth`, one cell thick: its screen depth vector (null when
-  // flat), and its outline's corners including the back ones.
-  const slabDepth = (slice) => {
-    const depth = slice.slab && config.explode.depth;
-    return depth ? { x: depth.x * PITCH * slice.scale, y: depth.y * PITCH * slice.scale } : null;
-  };
-  const slabCorners = (slice) => {
-    const pts = outerCorners(slice);
-    const d = slabDepth(slice);
-    if (!d) return pts;
-    return [...pts, ...pts.map((q) => ({ x: q.x + d.x, y: q.y + d.y }))];
-  };
-  const extent = (pts) => ({
-    minX: Math.min(...pts.map((q) => q.x)), maxX: Math.max(...pts.map((q) => q.x)),
-    minY: Math.min(...pts.map((q) => q.y)), maxY: Math.max(...pts.map((q) => q.y)),
-  });
+  const outerCorners = (slice) => outerCornersOf(config, slice);
+  const slabDepth = (slice) => slabDepthOf(config, slice);
+  const slabCorners = (slice) => slabCornersOf(config, slice);
 
   // The halos, behind everything else. Then one group per placed slice, back
   // to front (see layout), each holding its own edge faces, checkers, diag
@@ -428,7 +534,6 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
     initial: plane,
   });
   (dockGroup ?? el).appendChild(planePicker.el);
-  const pickerGap = PITCH * 0.3;
   // The dock's natural-size layout, in its own coordinates: x = 0 is its
   // center line, y = 0 the top of the title and dockH its bottom. The
   // picker sits under the title block and the flat slice right of it, the
@@ -447,119 +552,18 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
     const tx = (dock.minX + dock.maxX) / 2, ty = dock.maxY - dockH * dock.scale;
     dockGroup.setAttribute("transform", `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${dock.scale.toFixed(4)})`);
   }
-  // The open row's top and bottom at slab scale s: the top of an upright
-  // grid of RANK_MAX rows centered on the bbox, the same for every view, so
-  // their titles line up, down to the bbox's bottom. Docked, with
-  // `explode.fillHeight` (Top), the viewBox's top and bottom (`outerY`)
-  // instead, inset by the selected slab's halo so it isn't clipped: no title
-  // is above.
-  const fillHeight = dock && outerY && config.explode.fillHeight;
-  const haloW = (s) => HALO_CELLS * PITCH * s;
-  const rowTopAt = (s) => fillHeight ? outerY.minY + haloW(s) : center.y - RANK_MAX * PITCH / 2;
-  const rowBottomAt = (s) => fillHeight ? outerY.maxY - haloW(s) : bbox.maxY;
-  // The open row's right end (and a bottom-right flat slice's): a gap
-  // left of the plane picker, moved to the bbox's right edge.
-  // Docked, the picker isn't beside the row, so the row may reach the
-  // bbox's right edge.
-  const availMaxX = dock ? bbox.maxX : bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
-
   // The slices to draw with plane `selected` selected, as
-  // { slices, frame, spread }: `frame` is the extent the title and plane
-  // picker are placed around. First the open row: planes
-  // planeMax..1 along the axis, neighbors' bounding boxes (slab depth
-  // included) EXPLODE_GAP apart in x or y (with `explode.outlineGap`,
-  // their outlines that far apart), as large as fits in the box from
-  // the bbox's left edge to a gap left of the plane picker (moved to the
-  // bbox's right edge) and from `rowTopAt` (so the titles line up)
-  // to `rowBottomAt` while leaving room for the flat slice at
-  // FLAT_SCALE (clear of the slabs all the way from closed to open),
-  // right-aligned in it (`explode.alignLeft`: left-aligned); then the
-  // selected plane flat (see flatSlice). `spread` is how much farther apart
+  // { slices, frame, spread }: the open row at the shared `cube` scale,
+  // centered on its center (see openRowAt), then the selected plane flat
+  // (see flatSlice). `frame` is the open row's extent, which the title and
+  // plane picker are placed around; `spread` is how much farther apart
   // neighboring slabs' centers are, along the axis, open than closed (see
   // applyExplode).
   const placedSlices = (selected) => {
-    const { axis, depth } = config.explode;
-    const planes = Array.from({ length: config.planeMax }, (_, i) => config.planeMax - i);
-    const n = planes.length;
-    const availMinX = bbox.minX;
-    // One slab's extent at scale 1 (depth included), and at scale s the
-    // distance along the axis between neighboring slab centers.
-    const unit = extent(slabCorners({ center: { x: 0, y: 0 }, scale: 1, slab: true }));
-    const unitW = unit.maxX - unit.minX, unitH = unit.maxY - unit.minY;
-    // Side's step (`explode.outlineGap`) is the least that keeps neighbors'
-    // outlines that far apart, found by bisection; the others' keeps their
-    // bounding boxes EXPLODE_GAP apart.
-    const { outlineGap, alignLeft } = config.explode;
-    const unitHull = convexHull(slabCorners({ center: { x: 0, y: 0 }, scale: 1, slab: true }));
-    const outlineStep = (s) => {
-      const hull = unitHull.map((q) => ({ x: q.x * s, y: q.y * s }));
-      let lo = 0, hi = Math.hypot(unitW, unitH) * s + outlineGap;
-      for (let i = 0; i < 30; i++) {
-        const mid = (lo + hi) / 2;
-        const next = hull.map((q) => ({ x: q.x + mid * axis.x, y: q.y + mid * axis.y }));
-        if (polygonDistance(hull, next) >= outlineGap) hi = mid; else lo = mid;
-      }
-      return hi;
-    };
-    const stepAt = (s) => outlineGap ? outlineStep(s) : Math.min(
-      Math.abs(axis.x) > 1e-9 ? (unitW * s + EXPLODE_GAP) / Math.abs(axis.x) : Infinity,
-      Math.abs(axis.y) > 1e-9 ? (unitH * s + EXPLODE_GAP) / Math.abs(axis.y) : Infinity);
-    // The row at scale s: its slab centers on the axis through the origin,
-    // then moved into place: top at rowTopAt(s), right end against the picker gap
-    // (`explode.alignLeft`: left end at the bbox's left edge).
-    const rowAt = (s, step) => {
-      const full = planes.map((p, i) => (
-        { plane: p, center: { x: i * step * axis.x, y: i * step * axis.y }, scale: s, slab: true }));
-      const fullExt = extent(full.flatMap(slabCorners));
-      const dx = alignLeft ? availMinX - fullExt.minX : availMaxX - fullExt.maxX;
-      const dy = rowTopAt(s) - fullExt.minY;
-      return full.map((sl) => ({ ...sl, center: { x: sl.center.x + dx, y: sl.center.y + dy } }));
-    };
-    // How far apart neighboring slabs' centers are along the axis
-    // closed, and `row` at explode fraction f (see applyExplode).
-    const touchingAt = (s) => depth ? Math.abs(axis.x * depth.x + axis.y * depth.y) * PITCH * s : 0;
-    const rowDuring = (row, step, f) => row.map((sl, i) => {
-      const k = (f - 1) * (step - touchingAt(sl.scale)) * (i - (n - 1) / 2);
-      return { ...sl, center: { x: sl.center.x + k * axis.x, y: sl.center.y + k * axis.y } };
-    });
-    // The flat slice at FLAT_SCALE is clear of the slabs all the way from
-    // closed to open.
-    const phases = Array.from({ length: FLAT_CLEAR_STEPS + 1 }, (_, i) => i / FLAT_CLEAR_STEPS);
-    const leavesFlatRoom = (row, step) => !!dock || phases.every((f) => flatFits(rowDuring(row, step, f), selected, FLAT_SCALE));
-    // The row fits in the box, and leaves room for the flat slice.
-    const fits = (s) => {
-      const step = stepAt(s);
-      return unitW * s + (n - 1) * step * Math.abs(axis.x) <= availMaxX - availMinX
-        && unitH * s + (n - 1) * step * Math.abs(axis.y) <= rowBottomAt(s) - rowTopAt(s)
-        && leavesFlatRoom(rowAt(s, step), step);
-    };
-    let lo = 0, hi = 1;
-    if (fits(hi)) lo = hi;
-    else for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
-    const scale = lo, step = stepAt(scale);
-    const row = rowAt(scale, step);
-    const frame = extent(row.flatMap(slabCorners));
-    return { slices: [...row, flatSlice(row, selected)], frame, spread: step - touchingAt(scale) };
-  };
-
-  // The flat slice's size at scale 1, and whether it fits at `scale`
-  // clear of `row`'s slabs (see flatSlice).
-  const flatUnit = (selected) => {
-    const unit = extent(outerCorners({ plane: selected, flat: true, center: { x: 0, y: 0 }, scale: 1 }));
-    return { unitW: unit.maxX - unit.minX, unitH: unit.maxY - unit.minY };
-  };
-  const flatAtRight = config.explode.flatCorner === "bottom-right";
-  const flatFits = (row, selected, scale) => {
-    const { unitW, unitH } = flatUnit(selected);
-    const w = unitW * scale, h = unitH * scale;
-    // The least gaps beside and above it (`explode.flatGap`: wider, side).
-    const { flatGap = 0 } = config.explode;
-    const gap = Math.max(flatGap, EXPLODE_GAP);
-    const clearX = flatAtRight
-      ? (b) => b.maxX + gap <= bbox.maxX - w
-      : (b) => b.minX >= bbox.minX + w + gap;
-    return row.map((sl) => extent(slabCorners(sl)))
-      .every((b) => clearX(b) || b.maxY + gap <= bbox.maxY - h);
+    const { scale } = cube;
+    const row = openRowAt(config, scale, cube.center);
+    const frame = rowExtent(config, row);
+    return { slices: [...row, flatSlice(row, selected)], frame, spread: stepAt(config, scale) - touchingAt(config, scale) };
   };
 
   // The selected plane, flat, in the bbox's lower left corner (or, with
@@ -569,11 +573,12 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
   // any x with, or beside it (left of it; bottom-right: right of it)
   // (`explode.flatGap`: at least that far; found by bisection, against the
   // slabs' bounding boxes).
+  const flatAtRight = config.explode.flatCorner === "bottom-right";
   const flatSlice = (row, selected) => {
     // Docked: at FLAT_SCALE, in its spot in the dock (dock coordinates).
     if (dock) return { plane: selected, flat: true, center: dockFlatCenter, scale: FLAT_SCALE };
-    const { unitW, unitH } = flatUnit(selected);
-    const fits = (scale) => flatFits(row, selected, scale);
+    const { unitW, unitH } = flatUnit(config);
+    const fits = (scale) => flatFits(config, bbox, row, scale);
     let lo = 0, hi = 1;
     if (fits(hi)) lo = hi;
     else for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
@@ -634,6 +639,11 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
       const frameGroup = svgEl("g", { class: "frame", "pointer-events": "none" });
       const piecesGroup = svgEl("g", { class: "pieces", "pointer-events": "none" });
       for (const g of [edgeGroup, checkerGroup, diagGroup, frameGroup, piecesGroup]) sliceGroup.appendChild(g);
+      // A slab's face is shaded as the cube face it is (the flat slice isn't).
+      const faceBrightness = CUBE_FACE_BRIGHTNESS[config.explode.face];
+      if (slice.slab && faceBrightness < 1) {
+        for (const g of [checkerGroup, diagGroup]) g.setAttribute("style", `filter: brightness(${faceBrightness})`);
+      }
       diagGroups.push(diagGroup);
       pieceGroups.push(piecesGroup);
       const line = (a, b, attrs) => frameGroup.appendChild(svgEl("line", {
@@ -654,7 +664,7 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
         emitDisplayChange(el, "file", file);
       });
       // A slab's side faces (`explode.faces`, one group each, shaded by its
-      // brightness): each edge cell's segment of that grid edge swept by
+      // cube face's brightness): each edge cell's segment of that grid edge swept by
       // the slab depth.
       const d = slabDepth(slice);
       if (d) {
@@ -668,8 +678,8 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
           group.appendChild(edgeEl);
           edgeSquares.push({ slice, col, row, edgeEl });
         };
-        for (const { edge, brightness } of config.explode.faces ?? []) {
-          const group = svgEl("g", { style: `filter: brightness(${brightness})` });
+        for (const { edge, cubeFace } of config.explode.faces ?? []) {
+          const group = svgEl("g", { style: `filter: brightness(${CUBE_FACE_BRIGHTNESS[cubeFace]})` });
           edgeGroup.appendChild(group);
           if (edge === "top" || edge === "bottom") {
             const [y, row] = edge === "top" ? [top, config.rows] : [bottom, 1];
@@ -752,7 +762,7 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
     // `explode.pickerAtTop`, its up arrow's tip is level with the frame's
     // top instead (side: the top of file 5's slab, the nearest one).
     const rowMidY = (frame.minY + frame.maxY) / 2;
-    const pickerDx = frame.maxX + pickerGap - planePicker.minX;
+    const pickerDx = frame.maxX + PICKER_GAP - planePicker.minX;
     const pickerDy = config.explode.pickerAtTop ? frame.minY - planePicker.arrowTop
       : Math.max(rowMidY - (planePicker.minY + planePicker.maxY) / 2, bbox.minY - planePicker.minY);
     planePicker.el.setAttribute("transform", `translate(${pickerDx.toFixed(2)}, ${pickerDy.toFixed(2)})`);
@@ -857,6 +867,15 @@ const buildSliceView = (config, bbox, state, dock, outerY) => {
 // column), each view's title, plane picker and flat slice go there instead
 // (see buildSliceView), all at one scale, the largest up to 1 at which the
 // tallest and the widest view's fit, so they match from view to view.
+//
+// Every view's slabs close into the same cube: one slab scale and one
+// center for all of them. The center is the bbox's; the scale is the
+// largest at which every view's open row, centered there, fits: docked,
+// within the bbox's width and the viewBox's height (`outerY`, inset by the
+// selected slab's halo); undocked, from the bbox's left edge to a gap left
+// of the plane picker and from the top of an upright 8-rank grid centered
+// on the bbox (so the titles have room) to the bbox's bottom, leaving room
+// for the flat slice.
 export const buildSliceViews = (bbox, state, dock, outerY) => {
   let scaledDock;
   if (dock) {
@@ -868,7 +887,17 @@ export const buildSliceViews = (bbox, state, dock, outerY) => {
     const scale = Math.min(1, (dock.maxY - dock.minY) / naturalH, (dock.maxX - dock.minX) / naturalW);
     scaledDock = { ...dock, scale };
   }
+  const center = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
+  const haloW = (s) => HALO_CELLS * PITCH * s;
+  const boxFor = (config) => (s) => dock
+    ? { minX: bbox.minX, maxX: bbox.maxX,
+        minY: (outerY?.minY ?? bbox.minY) + haloW(s), maxY: (outerY?.maxY ?? bbox.maxY) - haloW(s) }
+    : { minX: bbox.minX, maxX: bbox.maxX - planePickerSize(config.planeMax).width - PICKER_GAP,
+        minY: center.y - RANK_MAX * PITCH / 2, maxY: bbox.maxY };
+  const scale = Math.min(...Object.values(SLICE_VIEWS).map(
+    (config) => fitScale(config, bbox, center, boxFor(config), !!dock)));
+  const cube = { scale, center };
   return Object.fromEntries(Object.entries(SLICE_VIEWS).map(
-    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state, scaledDock, outerY)],
+    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state, scaledDock, cube)],
   ));
 };

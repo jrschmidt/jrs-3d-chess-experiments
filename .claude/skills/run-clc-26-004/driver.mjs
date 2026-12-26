@@ -234,6 +234,8 @@ try {
   // and out over the contraction; the flat slice's halo always shows. The
   // title, plane picker and flat slice never move. Returning to active
   // restarts it at closed. Starts and ends in open.
+  // Each view's closed cube (see rowInfo), compared after all three ran.
+  const closedCubes = {};
   const checkModes = async (prefix, { label, slabs: slabCount, squares: squareCount, edges: edgeCount, field, expected }) => {
   const rowInfo = () => page.evaluate(({ prefix, slabCount }) => {
     const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
@@ -271,6 +273,14 @@ try {
       flatHalo: Boolean(document.getElementById(`${prefix}-halo-flat`)?.childElementCount),
       squares: document.querySelectorAll(`#${prefix}-view .checkers polygon`).length,
       edges: document.querySelectorAll(`#${prefix}-view .edges polygon`).length,
+      box: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)],
+      // Each drawn face's brightness filter (1 when none): the slab face
+      // (checkers) and its side faces, by the cube face they are (see
+      // closedCubes).
+      shading: (() => {
+        const b = (el) => Number(/brightness\(([\d.]+)\)/.exec(el?.getAttribute("style") ?? "")?.[1] ?? 1);
+        return { face: b(slabs[0].querySelector(".checkers")), sides: [...slabs[0].querySelectorAll(".edges > g")].map(b) };
+      })(),
       faces, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
       cell: Math.hypot(first[1][0] - first[0][0], first[1][1] - first[0][1]),
       fixed: [title.getAttribute("x"), title.getAttribute("y"),
@@ -298,6 +308,7 @@ try {
     fixed: closed.fixed === openRow.fixed, centered: near(closed.cx, openRow.cx, 1) && near(closed.cy, openRow.cy, 1),
     complete: closed.squares === squareCount && closed.edges === edgeCount && closed.flatHalo, flatClear: closed.flatClear,
   };
+  closedCubes[prefix] = closed;
   console.log(`${prefix} closed: spacing ${spacing(closed)[0].toFixed(1)} (cell ${closed.cell.toFixed(1)}); ${JSON.stringify(closedChecks)}`);
   if (Object.values(closedChecks).some((ok) => !ok)) {
     console.error(`FAIL: ${label} in closed should show the slabs as one solid cube, not moving, without the selected slab's halo, with the title, plane picker and flat slice where open has them`);
@@ -950,13 +961,9 @@ try {
         title: t.subtitleTop > hLineY,
         picker: t.picker.left > sepX && t.picker.top > hLineY && !overlaps(t.picker, flat),
         slabsLeft: row.every((b) => b.right < sepX),
-        // Top's open stack spans the viewBox's height, past the view area's
-        // top and bottom, inset equally (by the halo) at both ends (docked,
-        // no title above; `explode.fillHeight`).
-        fillHeight: !isTop || (() => {
-          const above = row[0].top - t.vbTop, below = t.vbBottom - row[4].bottom;
-          return above > 0 && below > 0 && above < t.vbPad / 2 && Math.abs(above - below) < 2;
-        })(),
+        // The open row stays within the viewBox's height (inset by the
+        // halo), centered on the closed cube's center.
+        inHeight: row[0].top > t.vbTop && row[4].bottom < t.vbBottom,
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
@@ -1197,6 +1204,27 @@ try {
   if (JSON.stringify(frontTitle.shown) !== JSON.stringify(["Front View"]) || (await frontDiagDisplay()) !== "inline") {
     console.error("FAIL: back in Front View, only its title and its diag overlay should show");
     exitCode = 1;
+  }
+
+  // Every view closes into the same cube: the same outline in the same
+  // place, the same cell size, and each cube face shaded the same (top 1,
+  // front 0.8, left 0.6): Front's slab face is the front, Top's the top,
+  // Side's the left, and their side faces are the other two.
+  {
+    const want = {
+      front: { face: 0.8, sides: [1, 0.6] }, top: { face: 1, sides: [0.8, 0.6] }, side: { face: 0.6, sides: [1, 0.8] },
+    };
+    const ref = closedCubes.front;
+    const cubeChecks = Object.fromEntries(["front", "top", "side"].map((p) => {
+      const c = closedCubes[p];
+      return [p, Boolean(c) && c.box.every((v, i) => Math.abs(v - ref.box[i]) < 1) && Math.abs(c.cell - ref.cell) < 0.05
+        && JSON.stringify(c.shading) === JSON.stringify(want[p])];
+    }));
+    console.log(`closed cubes: ${["front", "top", "side"].map((p) => `${p} [${closedCubes[p]?.box.map((v) => v.toFixed(1)).join(",")}] cell ${closedCubes[p]?.cell.toFixed(2)} shading ${JSON.stringify(closedCubes[p]?.shading)}`).join("; ")}; ${JSON.stringify(cubeChecks)}`);
+    if (Object.values(cubeChecks).some((ok) => !ok)) {
+      console.error("FAIL: Front, Top and Side should close into the same cube: same outline, place, cell size and per-face shading");
+      exitCode = 1;
+    }
   }
 
   if (consoleErrors.length) {
