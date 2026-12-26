@@ -12,7 +12,7 @@ import { buildViewOption } from './widgets/viewOption.ts';
 import { buildViewModePicker } from './widgets/viewModePicker.ts';
 import { buildCellDisplay } from './widgets/cellDisplay.ts';
 import {
-  DISPLAY_CHANGE, TEXT_STYLE, buildSeparatorLine,
+  DISPLAY_CHANGE, TEXT_STYLE, buildSeparatorLine, buildHorizontalLine,
 } from './widgets/widgetChrome.ts';
 import {
   getDisplayState,
@@ -134,9 +134,12 @@ const shiftX = (widgets, dx) => {
 // The widget column, right of the view area (which every view fits in) and
 // starting at colLeft: the cell display at the top; and halfway down, a row
 // of the view selector and the view mode picker, left to right. Both rows
-// are centered on the column's center line.
-// bbox must cover just the view area; the widgets are merged into it.
-const buildControls = (svg, bbox, colLeft, state) => {
+// are centered on the column's center line. (Below them, for now, each
+// view's dock: see buildScene.)
+// bbox must cover just the view area; the widgets are merged into it. Returns
+// the widgets, to append, the column's x extent and the bottom of the
+// selector row.
+const buildControls = (bbox, colLeft, state) => {
   // Halfway down the page: the viewBox is centered vertically on the page,
   // and no widget extends the bbox vertically past the view area.
   const centerY = (bbox.minY + bbox.maxY) / 2;
@@ -156,14 +159,15 @@ const buildControls = (svg, bbox, colLeft, state) => {
   for (const row of rows) {
     const { minX, maxX } = span(row);
     shiftX(row, cx - (minX + maxX) / 2);
-    for (const w of row) {
-      svg.appendChild(w.el);
-      mergeBounds(bbox, w);
-    }
+    for (const w of row) mergeBounds(bbox, w);
   }
 
   cellDisplayEl = cellDisplay;
   viewModePickerEl = viewModePicker;
+  return {
+    widgets: rows.flat(), minX: colLeft, maxX: colLeft + width,
+    rowBottom: Math.max(viewOption.maxY, viewModePicker.maxY),
+  };
 };
 
 // Returns the viewBox rect.
@@ -191,9 +195,22 @@ export const buildScene = () => {
   const svg = document.getElementById("scene");
   const state = getDisplayState();
 
-  // Append order is paint order.
+  // The widget column first, since the views' docks go in it. The
+  // separator line between the views and the column is the viewBox's full
+  // height.
   const areaBbox = viewAreaBounds();
-  views = buildSliceViews(areaBbox, state);
+  const sepX = areaBbox.maxX + SEPARATOR_GAP;
+  const bbox = { ...areaBbox };
+  const column = buildControls(bbox, sepX + SEPARATOR_GAP, state);
+
+  // For now each view's title, plane picker and flat slice are docked at
+  // the bottom of the column, below a horizontal line under the selector
+  // row, to leave the view area to the slabs (see buildSliceViews).
+  const hLineY = column.rowBottom + SEPARATOR_GAP;
+  const dock = { minX: column.minX, maxX: column.maxX, minY: hLineY + SEPARATOR_GAP, maxY: areaBbox.maxY };
+
+  // Append order is paint order.
+  views = buildSliceViews(areaBbox, state, dock);
   for (const controller of Object.values(views)) {
     svg.appendChild(controller.el);
   }
@@ -201,13 +218,10 @@ export const buildScene = () => {
   notImplementedEl = buildNotImplemented(areaBbox);
   svg.appendChild(notImplementedEl);
 
-  // The separator line between the views and the widget column, the
-  // viewBox's full height.
-  const sepX = areaBbox.maxX + SEPARATOR_GAP;
-  const bbox = { ...areaBbox };
-  buildControls(svg, bbox, sepX + SEPARATOR_GAP, state);
+  for (const w of column.widgets) svg.appendChild(w.el);
   const vb = fitViewBox(svg, bbox);
   svg.appendChild(buildSeparatorLine(sepX, vb.y, vb.y + vb.height, "widget-separator"));
+  svg.appendChild(buildHorizontalLine(sepX, vb.x + vb.width, hLineY, "widget-hseparator"));
 
   svg.addEventListener(DISPLAY_CHANGE, onDisplayChange);
   refreshDisplay();

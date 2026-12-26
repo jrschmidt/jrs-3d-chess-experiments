@@ -2,6 +2,10 @@
 
 Widgets that were taken out of the app, described here so a later one with similar functionality can reuse the ideas or the code.
 
+## Cell display coordinates (disabled, not removed)
+
+Disabled December 2026. The cell display (`src/display/widgets/cellDisplay.ts`) had two readouts of the focus cell's coordinates: a large "level, rank, file" line across its top (`#cell-display-coords`, e.g. "5, 2, 4"), and a column right of the enlarged square with the labels LEVEL, RANK and FILE and their values (`#cell-display-level`, `-rank`, `-file`, plus `-label` elements). The code is still in the file, behind `const SHOW_COORDINATES = false`. Setting it to `true` builds both again and restores the old layout (the panel goes back to `PITCH * 4` wide and grows taller for the top line). With it off, the elements aren't created at all and the panel is only as wide as the letter column plus the square, about the width of the view selector + view mode picker row. That narrows the whole widget column, so the scene, which fits the page by width, draws the views larger. The `update()` contract didn't change: the scene still passes `level`, `rank` and `file`. The run-clc-26-004 driver now reads the selected cell from the plane pickers, and checks that the coordinate elements are absent. Turning them back on means updating that check.
+
 ## Cell indicator cube
 
 Removed December 2026. It showed the selected cell (level, rank, file) on a small cube, and let the user change it.

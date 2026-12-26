@@ -78,8 +78,8 @@ try {
 
   // pick(field, value) sets one coordinate of the selected cell with a plane
   // picker: it switches to the view that has the field's picker, clicks the
-  // numeral, and switches back. shownValue reads a coordinate from the cell
-  // display.
+  // numeral, and switches back. shownValue reads a coordinate from the plane
+  // pickers.
   const FIELD_VIEWS = { rank: "front", level: "top", file: "side" };
   const FIELD_MAX = { level: 5, rank: 8, file: 5 };
   const VIEW_ROWS = ["front", "top", "side"];    // the view selector's rows
@@ -92,7 +92,22 @@ try {
     await page.locator(`#${view}-plane-picker [data-value="${value}"]`).click();
     if (view !== shown) await show(shown);
   };
-  const shownValue = (field) => page.locator(`#cell-display-${field}`).textContent();
+  // The selected cell, read from the plane pickers' highlighted numerals
+  // (Front's picker shows the rank, Top's the level, Side's the file; hidden
+  // views are refreshed too). The cell display no longer shows coordinates.
+  const PICKER_VIEWS = { level: "top", rank: "front", file: "side" };
+  const shownValue = (field) => page.evaluate((view) => {
+    const hl = [...document.querySelectorAll(`#${view}-plane-picker > rect[display="inline"]`)]
+      .filter((r) => r.nextElementSibling?.tagName === "text");
+    return hl.length === 1 ? hl[0].nextElementSibling.textContent : `?${hl.length}`;
+  }, PICKER_VIEWS[field]);
+
+  // The cell display's coordinate readouts are disabled (SHOW_COORDINATES in
+  // src/display/widgets/cellDisplay.ts), so their elements aren't built.
+  if (await page.locator("#cell-display-coords, #cell-display-level, #cell-display-level-label").count() !== 0) {
+    console.error("FAIL: the cell display should not show coordinates");
+    exitCode = 1;
+  }
 
   // The cell indicator cube was removed (see docs/removed-widgets.md).
   if (await page.locator("#cell-indicator-cube").count() !== 0) {
@@ -222,7 +237,7 @@ try {
   const checkModes = async (prefix, { label, slabs: slabCount, squares: squareCount, edges: edgeCount, field, expected }) => {
   const rowInfo = () => page.evaluate(({ prefix, slabCount }) => {
     const parse = (p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
-    const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
+    const groups = [...document.querySelectorAll(`#${prefix}-view .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
     const shift = (g) => {
       const m = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(g.getAttribute("transform") ?? "");
       return m ? [Number(m[1]), Number(m[2])] : [0, 0];
@@ -242,21 +257,20 @@ try {
     const title = document.getElementById(`${prefix}-title`);
     const view = document.getElementById(`${prefix}-view`);
     const slabHalo = document.getElementById(`${prefix}-halo-slab`);
-    const flatPts = groups[slabCount] ? [...groups[slabCount].querySelectorAll(".checkers polygon")].map(parse).flat() : [];
-    const fx = flatPts.map((q) => q[0]), fy = flatPts.map((q) => q[1]);
+    // On screen: the flat slice is docked in the widget column, so it's in
+    // other coordinates than the slabs.
+    const flatBox = groups[slabCount]?.getBoundingClientRect();
     return {
       // Whether the flat slice's bounding box is clear of every slab's.
-      flatClear: slabs.every((g) => {
-        const pts = [...moved(g, ".checkers polygon"), ...moved(g, ".edges polygon")].flat();
-        const x = pts.map((q) => q[0]), y = pts.map((q) => q[1]);
-        return Math.max(...x) < Math.min(...fx) || Math.min(...x) > Math.max(...fx)
-          || Math.max(...y) < Math.min(...fy) || Math.min(...y) > Math.max(...fy);
+      flatClear: Boolean(flatBox) && slabs.every((g) => {
+        const b = g.getBoundingClientRect();
+        return b.right < flatBox.left || b.left > flatBox.right || b.bottom < flatBox.top || b.top > flatBox.bottom;
       }),
       phase: view.getAttribute("data-explode-phase"), f: Number(view.getAttribute("data-explode-fraction")),
       haloOpacity: slabHalo ? Number(slabHalo.getAttribute("opacity") ?? 1) : null,
       flatHalo: Boolean(document.getElementById(`${prefix}-halo-flat`)?.childElementCount),
-      squares: document.querySelectorAll(`#${prefix}-slices .checkers polygon`).length,
-      edges: document.querySelectorAll(`#${prefix}-slices .edges polygon`).length,
+      squares: document.querySelectorAll(`#${prefix}-view .checkers polygon`).length,
+      edges: document.querySelectorAll(`#${prefix}-view .edges polygon`).length,
       faces, cx: (Math.min(...xs) + Math.max(...xs)) / 2, cy: (Math.min(...ys) + Math.max(...ys)) / 2,
       cell: Math.hypot(first[1][0] - first[0][0], first[1][1] - first[0][1]),
       fixed: [title.getAttribute("x"), title.getAttribute("y"),
@@ -369,7 +383,7 @@ try {
   };
 
   // displayState isn't shown on the page, so it's checked through the
-  // widget that shows it (the cell display). `view`,
+  // widgets that show it (the plane pickers). `view`,
   // `perspective` and `show3dDiagonals` in `expected` aren't checked here (the
   // view is checked by which group sceneDisplay shows, the diagonals by the
   // views' diag overlays).
@@ -395,15 +409,13 @@ try {
   let totalPieces = null;
 
   // The cell display (top right) shows the focus cell (level, rank, file):
-  // coordinates, the piece's color, letter (colored like the piece) and
+  // the piece's color, letter (colored like the piece) and
   // name, its icon or "EMPTY", and the cell's diag color when diagonals
   // are on.
   const cellInfo = () => page.evaluate(() => {
     const el = (id) => document.getElementById(`cell-display-${id}`);
     const shown = (id) => el(id).getAttribute("display") !== "none";
     return {
-      coords: el("coords").textContent,
-      values: ["level", "rank", "file"].map((id) => el(id).textContent).join(","),
       empty: shown("empty"),
       color: shown("color") ? el("color").textContent : null,
       letter: shown("letter") ? `${el("letter").textContent} ${el("letter").getAttribute("fill")}` : null,
@@ -422,7 +434,7 @@ try {
     }
   };
   const EMPTY_CELL = { empty: true, color: null, letter: null, name: null, icon: false };
-  await checkCell("rank/file before", { coords: "2, 4, 1", values: "2,4,1", ...EMPTY_CELL, diag: "#b300b3" });
+  await checkCell("rank/file before", { ...EMPTY_CELL, diag: "#b300b3" });
 
   // The plane pickers change only their own displayState field. At this point the cell is at level 2 with diagonals on.
   await pick("rank", 5);
@@ -432,7 +444,7 @@ try {
   await checkState("file 1", { ...FRONT_INIT, level: 2, show3dDiagonals: true, rank: 5, file: 1 });
   await pick("rank", 8);
   await checkCell("black Triton at 2,8,1", {
-    coords: "2, 8, 1", empty: false, color: "BLACK", letter: "T #000000", name: "Triton", icon: true,
+    empty: false, color: "BLACK", letter: "T #000000", name: "Triton", icon: true,
   });
   await page.screenshot({ path: path.join(outDir, "screenshot-cell-black.png") });
   console.log(`screenshot: ${path.join(outDir, "screenshot-cell-black.png")}`);
@@ -469,7 +481,7 @@ try {
     const r = s.getBoundingClientRect();
     return { x: (r.left + r.right) / 2, top: r.top, bottom: r.bottom,
       stroke: s.getAttribute("stroke"), width: s.getAttribute("stroke-width"),
-      viewsRight: Math.max(...["front-view", "top-view", "side-view"].map((id) => document.getElementById(id).getBoundingClientRect().right)) };
+      viewsRight: Math.max(...["front-slices", "top-slices", "side-slices"].map((id) => document.getElementById(id).getBoundingClientRect().right)) };
   });
   const separator = await separatorInfo();
   console.log(`separator: ${JSON.stringify(separator)}; widget column left ${column.left.toFixed(1)}`);
@@ -477,6 +489,23 @@ try {
       || !(separator.x > separator.viewsRight) || !(separator.x < column.left)
       || !(separator.bottom - separator.top > 500)) {
     console.error("FAIL: separator should be a full-height panel-outline line between the views and the widget column");
+    exitCode = 1;
+  }
+  // A horizontal line (#widget-hseparator), styled like the separator, runs
+  // from it to the right edge under the selector row, above the docks
+  // (checked in each view).
+  const hLine = await page.evaluate(() => {
+    const l = document.getElementById("widget-hseparator");
+    if (!l) return null;
+    const r = l.getBoundingClientRect();
+    const rowBottom = Math.max(...["view-option", "view-mode-picker"].map((id) => document.getElementById(id).getBoundingClientRect().bottom));
+    return { y: r.top, left: r.left, right: r.right, rowBottom, flat: l.getAttribute("y1") === l.getAttribute("y2"),
+      stroke: l.getAttribute("stroke"), width: l.getAttribute("stroke-width") };
+  });
+  console.log(`horizontal line: ${JSON.stringify(hLine)}`);
+  if (!hLine || !hLine.flat || hLine.stroke !== separator.stroke || hLine.width !== separator.width
+      || Math.abs(hLine.left - separator.x) > 1 || hLine.right < 1395 || !(hLine.y > hLine.rowBottom)) {
+    console.error("FAIL: a horizontal line styled like the separator should run from it to the right edge, below the selector row");
     exitCode = 1;
   }
 
@@ -556,9 +585,6 @@ try {
   // Top's least gap between neighboring exploded slabs' outlines, in SVG
   // units; Side's must be comparable.
   let topOutlineGap = null;
-  // Top's gap between its exploded row and its plane picker, in pixels;
-  // Side's must be the same.
-  let topPickerGap = null;
   const SLICE_CHECKS = [
     { row: 0, label: "Front View", prefix: "front", cells: 25, pieces: 25, field: "rank", cols: 5,
       clickAt: { col: 4, row: 3, cell: { level: 3, rank: 8, file: 4 } }, carriedAt: { col: 1, row: 2 },
@@ -570,22 +596,43 @@ try {
       clickAt: { col: 3, row: 4, cell: { level: 4, rank: 6, file: 1 } }, carriedAt: { col: 1, row: 2 },
       expected: { view: "side-white", perspective: "white", ...CARRIED, show3dDiagonals: true } },
   ];
-  // The view titles currently shown, and where the shown one sits relative
-  // to the top of its view's slice grid.
+  // The view titles currently shown (where they sit is checked with the
+  // dock, see dockInfo).
   const shownTitles = () => page.evaluate(() => {
     const titles = ["front-title", "top-title", "side-title"]
       .map((id) => document.getElementById(id))
       .filter((el) => el.getBoundingClientRect().width > 0);
-    const t = titles[0];
-    const gridTop = t && unionBox(`#${t.id.replace("-title", "-slices")} .checkers`).top;
-    return { shown: titles.map((el) => el.textContent),
-      bottom: t?.getBoundingClientRect().bottom, gridTop };
+    return { shown: titles.map((el) => el.textContent) };
   });
+  // For now each view's title, subtitle, plane picker and flat slice are
+  // docked at the bottom of the widget column (#<prefix>-dock), below the
+  // horizontal line (#widget-hseparator): on screen, their boxes, the
+  // line's y, and the bottom the dock is aligned to (the view area's: the
+  // viewBox's bottom less its padding, 0.6 PITCH).
+  const dockInfo = (prefix) => page.evaluate((prefix) => {
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+    const get = (id) => document.getElementById(id);
+    const svg = get("scene");
+    const flat = unionBox(`#${prefix}-dock [data-flat] .checkers`);
+    return {
+      inDock: ["title", "subtitle", "plane-picker"].every((n) => get(`${prefix}-dock`).contains(get(`${prefix}-${n}`)))
+        && Boolean(document.querySelector(`#${prefix}-dock [data-flat]`)),
+      title: rect(get(`${prefix}-title`)), subtitle: rect(get(`${prefix}-subtitle`)),
+      picker: rect(get(`${prefix}-plane-picker`)), flat,
+      transform: get(`${prefix}-dock`).getAttribute("transform"),
+      lineY: rect(get("widget-hseparator")).top,
+      sepX: rect(get("widget-separator")).left,
+      alignBottom: rect(get("widget-separator")).bottom - 42 * svg.getScreenCTM().a,
+      slabsRight: unionBox(`#${prefix}-slices .checkers, #${prefix}-slices .edges`).right,
+    };
+  }, prefix);
+  // The dock transforms seen so far: the same scale in every view.
+  const dockScales = new Set();
   // Clicks the center of a view's flat slice's square with the mouse (for now
   // the flat slice ignores clicks).
   const clickSquare = async (prefix, cols, col, row) => {
     const center = await page.evaluate(({ prefix, i }) => {
-      const r = document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`)[i].getBoundingClientRect();
+      const r = document.querySelectorAll(`#${prefix}-view [data-flat] .checkers polygon`)[i].getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }, { prefix, i: (row - 1) * cols + (col - 1) });
     await page.mouse.click(center.x, center.y);
@@ -608,21 +655,31 @@ try {
       console.error(`FAIL: widgets moved in ${label}\n  before: ${boxesBefore}\n  after:  ${boxes}`);
       exitCode = 1;
     }
-    // The separator stays right of the slice grid and its plane picker.
-    const gridRight = await page.evaluate((prefix) => Math.max(
-      unionBox(`#${prefix}-slices .checkers`).right,
-      document.getElementById(`${prefix}-plane-picker`).getBoundingClientRect().right), prefix);
-    const sepX = (await separatorInfo()).x;
-    console.log(`${prefix}: separator x ${sepX.toFixed(1)}, grid/plane picker right ${gridRight.toFixed(1)}`);
-    if (!(sepX > gridRight)) {
-      console.error(`FAIL: ${label} grid and plane picker should be left of the separator`);
+    // The slabs stay left of the separator. The title, subtitle, plane
+    // picker and flat slice are docked right of it, below the horizontal
+    // line, top to bottom: title, subtitle, then the picker with the flat
+    // slice right of it, both bottom-aligned to the view area's bottom.
+    const dk = await dockInfo(prefix);
+    dockScales.add(/scale\(([-\d.]+)\)/.exec(dk.transform)?.[1]);
+    const dockChecks = {
+      inDock: dk.inDock, slabsLeft: dk.slabsRight < dk.sepX,
+      // Every view's dock is drawn at the same scale, so they match.
+      sameScale: dockScales.size === 1 && !dockScales.has(undefined),
+      right: [dk.title, dk.subtitle, dk.picker, dk.flat].every((b) => b.left > dk.sepX),
+      below: dk.title.top > dk.lineY,
+      order: dk.subtitle.top >= dk.title.bottom - 1 && dk.picker.top >= dk.subtitle.bottom - 1 && dk.flat.left > dk.picker.left,
+      bottom: Math.abs(dk.picker.bottom - dk.alignBottom) < 3 && Math.abs(dk.flat.bottom - dk.alignBottom) < 3,
+    };
+    console.log(`${prefix}: slabs right ${dk.slabsRight.toFixed(1)}, separator x ${dk.sepX.toFixed(1)}; dock line y ${dk.lineY.toFixed(1)}, title top ${dk.title.top.toFixed(1)}, picker bottom ${dk.picker.bottom.toFixed(1)}, flat bottom ${dk.flat.bottom.toFixed(1)} (align ${dk.alignBottom.toFixed(1)}); ${dk.transform}; ${JSON.stringify(dockChecks)}`);
+    if (Object.values(dockChecks).some((ok) => !ok)) {
+      console.error(`FAIL: ${label}'s slabs should be left of the separator, and its title, subtitle, plane picker and flat slice docked at the bottom of the widget column, below the horizontal line`);
       exitCode = 1;
     }
     const counts = await page.evaluate((prefix) => ({
-      cells: document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`).length,
-      pieces: document.querySelectorAll(`#${prefix}-slices [data-flat] .pieces > g`).length,
+      cells: document.querySelectorAll(`#${prefix}-view [data-flat] .checkers polygon`).length,
+      pieces: document.querySelectorAll(`#${prefix}-view [data-flat] .pieces > g`).length,
     }), prefix);
-    const size = await iconSize(`#${prefix}-slices [data-flat] .pieces > g`);
+    const size = await iconSize(`#${prefix}-view [data-flat] .pieces > g`);
     flatIconSize ??= size;
     console.log(`${prefix}: ${counts.cells} cells, ${counts.pieces} pieces; icon size ${size}; widgets unmoved: ${boxes === boxesBefore}`);
     if (counts.cells !== cells || counts.pieces !== pieces) {
@@ -637,7 +694,7 @@ try {
     }
     if (prefix === "front") {
       await checkCell("front: black Triton at 2,8,1, carried", {
-        coords: "2, 8, 1", values: "2,8,1", empty: false, color: "BLACK", letter: "T #000000", name: "Triton", icon: true, diag: "#b300b3",
+        empty: false, color: "BLACK", letter: "T #000000", name: "Triton", icon: true, diag: "#b300b3",
       });
     }
     await checkState(`${prefix} after switching`, expected);
@@ -649,8 +706,8 @@ try {
     // the first square's fill must change; moving back restores it. In
     // Front, rank 3 is empty, so its pieces must be redrawn as none.
     const planeInfo = () => page.evaluate((prefix) => ({
-      fill: document.querySelector(`#${prefix}-slices [data-flat] .checkers polygon`).getAttribute("fill"),
-      pieces: document.querySelectorAll(`#${prefix}-slices [data-flat] .pieces > g`).length,
+      fill: document.querySelector(`#${prefix}-view [data-flat] .checkers polygon`).getAttribute("fill"),
+      pieces: document.querySelectorAll(`#${prefix}-view [data-flat] .pieces > g`).length,
     }), prefix);
     const start = expected[field];
     const atStart = await planeInfo();
@@ -674,7 +731,7 @@ try {
 
     // Diagonals carried in on, so the overlay is already shown.
     const viewDiag = () => page.evaluate((prefix) => {
-      const gs = [...document.querySelectorAll(`#${prefix}-slices [data-flat] .diag-squares`)];
+      const gs = [...document.querySelectorAll(`#${prefix}-view [data-flat] .diag-squares`)];
       const rects = gs.flatMap((g) => [...g.querySelectorAll("polygon")]);
       return { display: [...new Set(gs.map((g) => g.getAttribute("display")))].join(","), count: rects.length,
         colors: [...new Set(rects.map((r) => r.getAttribute("stroke")))] };
@@ -702,33 +759,31 @@ try {
     await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-clicked.png`) });
     console.log(`screenshot: ${path.join(outDir, `screenshot-${prefix}-clicked.png`)}`);
 
-    // The view's title sits above its grid, and is the only title shown.
+    // The view's title is the only title shown (docked; see dockInfo).
     const title = await shownTitles();
-    console.log(`${prefix}: titles shown ${JSON.stringify(title.shown)}; title bottom ${title.bottom?.toFixed(1)}, grid top ${title.gridTop?.toFixed(1)}`);
-    if (JSON.stringify(title.shown) !== JSON.stringify([label]) || !(title.bottom <= title.gridTop)) {
-      console.error(`FAIL: ${label} should show only its title, above its grid`);
+    console.log(`${prefix}: titles shown ${JSON.stringify(title.shown)}`);
+    if (JSON.stringify(title.shown) !== JSON.stringify([label])) {
+      console.error(`FAIL: ${label} should show only its title`);
       exitCode = 1;
     }
 
     // Under the title, the subtitle names the plane shown ("Rank 1", ...),
-    // above the grid, and follows the plane picker (checked below).
+    // and follows the plane picker (checked below).
     const planeName = field[0].toUpperCase() + field.slice(1);
     const subtitleInfo = () => page.evaluate(({ prefix }) => {
       const el = document.getElementById(`${prefix}-subtitle`);
       const r = el.getBoundingClientRect();
       return { text: el.textContent, top: r.top, bottom: r.bottom,
-        titleBottom: document.getElementById(`${prefix}-title`).getBoundingClientRect().bottom,
-        gridTop: unionBox(`#${prefix}-slices .checkers`).top };
+        titleBottom: document.getElementById(`${prefix}-title`).getBoundingClientRect().bottom };
     }, { prefix });
     const sub = await subtitleInfo();
     console.log(`${prefix} subtitle: ${JSON.stringify(sub)}`);
-    if (sub.text !== `${planeName} ${start}` || !(sub.top >= sub.titleBottom - 1) || !(sub.bottom <= sub.gridTop)) {
-      console.error(`FAIL: ${label} subtitle should read "${planeName} ${start}", between its title and grid`);
+    if (sub.text !== `${planeName} ${start}` || !(sub.top >= sub.titleBottom - 1)) {
+      console.error(`FAIL: ${label} subtitle should read "${planeName} ${start}", under its title`);
       exitCode = 1;
     }
 
-    // The plane picker (right of the slabs; Side's flat slice reaches under
-    // it) shows the view's field max..1
+    // The plane picker (docked; see dockInfo) shows the view's field max..1
     // and highlights the current one; its up arrow moves the plane one up
     // (or, at the top, does nothing), and clicking a numeral jumps to it.
     const pickerSel = `#${prefix}-plane-picker`;
@@ -742,16 +797,15 @@ try {
         selected: nums.filter((t) => t.getAttribute("opacity") === "1").map((t) => t.textContent).join(""),
         highlights: lit.length,
         caption: caption.textContent, captionRotate: caption.getAttribute("transform").startsWith("rotate(90 "),
-        rightOfGrid: g.getBoundingClientRect().left > unionBox(gridSel).right,
       };
-    }, { pickerSel, gridSel: `#${prefix}-slices [data-plane] .checkers` });
+    }, { pickerSel });
     const max = FIELD_MAX[field];
     const wantNumerals = Array.from({ length: max }, (_, i) => String(max - i)).join("");
     const info = await pickerInfo();
     console.log(`${prefix} plane picker: ${JSON.stringify(info)}`);
     if (info.numerals !== wantNumerals || info.selected !== String(start) || info.highlights !== 1
-        || info.caption !== field.toUpperCase() || !info.captionRotate || !info.rightOfGrid) {
-      console.error(`FAIL: ${label} plane picker should show ${wantNumerals} with ${start} highlighted and a rotated ${field.toUpperCase()} caption, right of the slabs`);
+        || info.caption !== field.toUpperCase() || !info.captionRotate) {
+      console.error(`FAIL: ${label} plane picker should show ${wantNumerals} with ${start} highlighted and a rotated ${field.toUpperCase()} caption`);
       exitCode = 1;
     }
     const upTo = Math.min(start + 1, max);
@@ -776,9 +830,9 @@ try {
 
     // The flat slice is upright, in every view.
     const flatShape = await page.evaluate((prefix) => {
-      const polys = document.querySelectorAll(`#${prefix}-slices [data-flat] .checkers polygon`);
+      const polys = document.querySelectorAll(`#${prefix}-view [data-flat] .checkers polygon`);
       const p = polys[0].getAttribute("points").split(" ").map((q) => q.split(",").map(Number));
-      const b = unionBox(`#${prefix}-slices [data-flat] .checkers`);
+      const b = unionBox(`#${prefix}-view [data-flat] .checkers`);
       return { rowDy: p[1][1] - p[0][1], colDx: p[3][0] - p[0][0], ratio: (b.bottom - b.top) / (b.right - b.left) };
     }, prefix);
     const wantRatio = cells / cols / cols;
@@ -807,9 +861,10 @@ try {
       // plane's slice selects only that plane; in the selected slice
       // it selects the cell. See checkModes for the other modes.
       const sepX = (await separatorInfo()).x;
+      const hLineY = (await dockInfo(prefix)).lineY;
       const topInfo = () => page.evaluate(({ prefix, cornerIndex }) => {
         const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-        const groups = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
+        const groups = [...document.querySelectorAll(`#${prefix}-view .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane));
         const halo = (name) => document.getElementById(`${prefix}-halo-${name}`);
         const flatPolys = groups[5] ? [...groups[5].querySelectorAll(".checkers polygon")] : [];
         return {
@@ -847,11 +902,12 @@ try {
             };
             return polys.slice(1).map((b, i) => Math.min(least(b, polys[i]), least(polys[i], b)));
           })(),
-          pieces: document.querySelectorAll(`#${prefix}-slices .pieces > g`).length,
+          pieces: document.querySelectorAll(`#${prefix}-view .pieces > g`).length,
           flatPieces: groups[5] ? groups[5].querySelectorAll(".pieces > g").length : -1,
-          subtitleBottom: rect(document.getElementById(`${prefix}-subtitle`)).bottom,
+          subtitleTop: rect(document.getElementById(`${prefix}-subtitle`)).top,
+          // The view area's top: the viewBox's top plus its padding (0.6 PITCH).
+          areaTop: rect(document.getElementById("widget-separator")).top + 42 * document.getElementById("scene").getScreenCTM().a,
           picker: rect(document.getElementById(`${prefix}-plane-picker`)),
-          pickerArrowTop: rect(document.querySelector(`#${prefix}-plane-picker polygon`)).top,
         };
       }, { prefix, cornerIndex: (40 / cols - 1) * cols });
       const t = await topInfo();
@@ -862,28 +918,19 @@ try {
         ? b.top > row[i].bottom && Math.abs(b.left - row[i].left) < 1
         : mid(b).x < mid(row[i]).x && mid(b).y > mid(row[i]).y);
       if (isTop) topOutlineGap = Math.min(...t.gaps);
-      const pickerGap = t.picker.left - Math.max(...row.map((b) => b.right));
-      if (isTop) topPickerGap = pickerGap;
       const selected = row[5 - expected[field]];
       const haloOnSelected = t.haloSlab && t.haloSlab.left < selected.left && t.haloSlab.right > selected.right
         && t.haloSlab.top < selected.top && t.haloSlab.bottom > selected.bottom;
-      // The flat slice is in the lower right: past the row's right end,
-      // reaching at least as low, left of the separator. Top's is taller
-      // than wide, Side's wider than tall.
-      const rowRight = Math.max(...row.map((b) => b.right)), rowBottom = Math.max(...row.map((b) => b.bottom));
-      const flatPlace = flat.right > rowRight && flat.bottom >= rowBottom - 1 && flat.right < sepX
+      // The flat slice is docked: right of the separator and the plane
+      // picker, below the horizontal line. Top's is taller than wide, Side's
+      // wider than tall.
+      const flatPlace = flat.left > sepX && flat.left > t.picker.left && flat.top > hLineY
         && (flat.bottom - flat.top > flat.right - flat.left) === isTop;
       // The flat slice's top left square (rank 8; Top: file 1, Side: level 5).
       const cell = t.corner ? t.corner.right - t.corner.left : 0;
       const cornerOk = t.corner && t.corner.left - flat.left < 2
         && t.corner.top - flat.top < 2;
-      // How far the flat slice is from the nearest slab (the larger of the
-      // horizontal and vertical gaps between their boxes), in pixels.
-      const flatGap = Math.min(...row.map((b) => Math.max(flat.left - b.right, b.left - flat.right, flat.top - b.bottom)));
       const checks = {
-        // Side's flat slice is well clear of the row, and left of the
-        // separator.
-        flatGap: isTop || (flatGap > 40 && flat.right < sepX),
         squares: t.groups === 6 && t.squares.every((n) => n === 40),
         edges: t.edges.slice(0, 5).every((n) => n === 13) && t.edges[5] === 0,
         separate,
@@ -895,20 +942,21 @@ try {
         tilt: isTop || t.tilts.every((a) => Math.abs(a.row - 30) < 0.1 && Math.abs(a.colDx) < 0.02),
         halo: Boolean(haloOnSelected) && t.haloFlat,
         flat: row.every((b) => !overlaps(b, flat)) && flatPlace && cornerOk,
-        title: t.subtitleBottom <= Math.min(...t.boxes.map((b) => b.top)),
-        picker: pickerGap > 0 && t.picker.right < sepX,
-        // Side's picker is as far from the row (file 5's slab) as Top's,
-        // its up arrow's tip level with that slab's top, clear of the flat
-        // slice.
-        pickerAtTop: isTop || (topPickerGap !== null && Math.abs(pickerGap - topPickerGap) < 1
-          && Math.abs(t.pickerArrowTop - row[0].top) < 1.5 && !overlaps(t.picker, flat)),
+        // The subtitle and picker are docked, below the line, right of the
+        // separator; the slabs are left of it.
+        title: t.subtitleTop > hLineY,
+        picker: t.picker.left > sepX && t.picker.top > hLineY && !overlaps(t.picker, flat),
+        slabsLeft: row.every((b) => b.right < sepX),
+        // Top's stack starts at the view area's top (docked, no title above;
+        // `explode.fillTop`).
+        fillTop: !isTop || Math.abs(row[0].top - t.areaTop) < 2,
         pieces: t.pieces === totalPieces + t.flatPieces && t.flatPieces > 0,
         // The big slice's cells are the same size as Front's.
         sameCell: frontFlatCell !== null && Math.abs(t.flatCell - frontFlatCell) < 0.05,
       };
-      console.log(`${prefix} open: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; flat gap ${flatGap.toFixed(1)}; picker gap ${pickerGap.toFixed(1)}, arrow top ${t.pickerArrowTop.toFixed(1)} (slab ${row[0].top.toFixed(1)}); ${JSON.stringify(checks)}`);
+      console.log(`${prefix} open: squares ${t.squares.join(",")}; edges ${t.edges.join(",")}; flat ${(flat.right - flat.left).toFixed(0)}x${(flat.bottom - flat.top).toFixed(0)} (cell ${cell.toFixed(1)}; ${t.flatCell.toFixed(2)} units, front ${frontFlatCell?.toFixed(2)}); ${t.pieces} pieces (all ${totalPieces}); outline gaps ${t.gaps.map((g) => g.toFixed(1)).join(",")}; ${JSON.stringify(checks)}`);
       if (Object.values(checks).some((ok) => !ok)) {
-        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 30 degrees"}), the selected one haloed, the selected ${field} flat at the lower right, title above and picker right`);
+        console.error(`FAIL: ${label} in open should draw its 5 ${field}s exploded (${isTop ? "stacked slabs" : "down to the left, row lines at 30 degrees"}), the selected one haloed, the selected ${field} flat, title and picker docked in the widget column`);
         exitCode = 1;
       }
       await page.screenshot({ path: path.join(outDir, `screenshot-${prefix}-open.png`) });
@@ -916,7 +964,7 @@ try {
       // Clicks: the slice groups are plane 5..1, then the flat slice (6th).
       const clickIn = async (groupIndex, col, row) => {
         const c = await page.evaluate(({ prefix, groupIndex, i }) => {
-          const r = [...document.querySelectorAll(`#${prefix}-slices > .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane))[groupIndex]
+          const r = [...document.querySelectorAll(`#${prefix}-view .slice`)].sort((a, b) => a.hasAttribute("data-flat") - b.hasAttribute("data-flat") || Number(b.dataset.plane) - Number(a.dataset.plane))[groupIndex]
             .querySelectorAll(".checkers polygon")[i].getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         }, { prefix, groupIndex, i: (row - 1) * cols + (col - 1) });
@@ -929,8 +977,6 @@ try {
       const haloMoved = hm && hm.left < b0.left && hm.right > b0.right && hm.top < b0.top && hm.bottom > b0.bottom;
       await clickIn(0, clickAt.col, clickAt.row);
       await checkState(`${prefix} open after clicking square ${clickAt.col},${clickAt.row} in the selected slice`, { ...expected, ...clickAt.cell, [field]: 5 });
-      const { level, rank, file } = { ...clickAt.cell, [field]: 5 };
-      await checkCell(`${prefix} open clicked`, { coords: `${level}, ${rank}, ${file}`, values: `${level},${rank},${file}` });
       await page.locator(`#${prefix}-plane-picker [data-value="${expected[field]}"]`).click();
       // The carried cell's square holds a piece, so the click must pass
       // through its icon.
@@ -960,7 +1006,9 @@ try {
       // polygons (5 top, 5 left) per slice in #front-edges, only exploded,
       // reaching up and left of its face but not into the previous slice.
       const exploded = () => page.evaluate(() => {
-        const polys = [...document.querySelectorAll("#front-slices .checkers polygon")];
+        // The slabs' squares (in #front-slices), then the flat slice's
+        // (docked, in #front-dock, in that group's coordinates).
+        const polys = [...document.querySelectorAll("#front-view .checkers polygon")];
         const pts = polys.map((p) => p.getAttribute("points").split(" ").map((q) => q.split(",").map(Number)));
         const deg = ([x0, y0], [x1, y1]) => Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI;
         const slices = [];
@@ -1001,10 +1049,12 @@ try {
         return {
           edges: edgePts.length, edgeSlabs,
           squares: polys.length, slices, flat,
-          flatPieces: flat ? inBox(flat) : 0,
+          flatPieces: document.querySelectorAll("#front-dock [data-flat] .pieces > g").length,
           slicePieces: slices.map(inBox),
-          pieces: document.querySelectorAll("#front-slices .pieces > g").length,
-          subtitleBottom: box("front-subtitle").bottom, checkersTop: unionBox("#front-slices .checkers").top,
+          pieces: document.querySelectorAll("#front-view .pieces > g").length,
+          flatBox: unionBox("#front-dock [data-flat] .checkers"),
+          subtitleTop: box("front-subtitle").top, checkersTop: unionBox("#front-slices .checkers").top,
+          lineY: box("widget-hseparator").top,
           checkersRight: unionBox("#front-slices .slice[data-plane] .checkers").right, pickerLeft: box("front-plane-picker").left,
           pickerRight: box("front-plane-picker").right, sepX: box("widget-separator").left,
           pickerTop: box("front-plane-picker").top, pickerBottom: box("front-plane-picker").bottom,
@@ -1038,12 +1088,12 @@ try {
         const tilts = x.slices.every((sl) => Math.abs(sl.rowLine + 30) < 0.1 && Math.abs(sl.colLineDx) < 0.02);
         const equal = widths.every((w) => Math.abs(w - widths[0]) < 0.5);
         totalPieces ??= x.slicePieces.reduce((a, b) => a + b, 0);
-        console.log(`front open (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (all ${totalPieces}); subtitle bottom ${x.subtitleBottom.toFixed(1)} vs top ${x.checkersTop.toFixed(1)}; slices right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}`);
+        console.log(`front open (${name}): ${x.squares} squares in ${x.slices.length} slices; widths ${widths.map((w) => w.toFixed(1)).join(" ")} (equal ${equal}); separate ${ordered}; axis ${axisDeg.toFixed(2)} deg; slice tilts ok ${tilts}; ${x.pieces} pieces (all ${totalPieces}); slices top ${x.checkersTop.toFixed(1)}, right ${x.checkersRight.toFixed(1)}, picker ${x.pickerLeft.toFixed(1)}..${x.pickerRight.toFixed(1)}, separator ${x.sepX.toFixed(1)}; subtitle top ${x.subtitleTop.toFixed(1)}, line ${x.lineY.toFixed(1)}`);
         const rankPieces = x.slicePieces[selIdx];
         if (x.squares !== 225 || x.slices.length !== 8 || !equal || !ordered
-            || Math.abs(axisDeg - 30) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleBottom <= x.checkersTop)
-            || !(x.checkersRight < x.pickerLeft) || !(x.pickerRight < x.sepX)) {
-          console.error(`FAIL: Front View in open (${name}) should show 8 separate rank slices, rank 8 first, along a +30 degree axis, all the same size, all pieces, subtitle above, plane picker between the slices and the separator`);
+            || Math.abs(axisDeg - 30) > 1 || !tilts || x.pieces !== totalPieces + rankPieces || !(x.subtitleTop > x.lineY)
+            || !(x.checkersRight < x.sepX) || !(x.pickerLeft > x.sepX)) {
+          console.error(`FAIL: Front View in open (${name}) should show 8 separate rank slices, rank 8 first, along a +30 degree axis, all the same size, all pieces, left of the separator, with the subtitle and plane picker docked right of it`);
           exitCode = 1;
         }
         const slabsClear = x.edgeSlabs.length === 8 && x.edgeSlabs.every((e, i) =>
@@ -1064,13 +1114,12 @@ try {
           console.error(`FAIL: Front View in open (${name}) should surround rank ${selectedRank}'s slab with a halo half a cell wide`);
           exitCode = 1;
         }
-        // The row sits high: its title level with Top View's, and the plane
-        // picker centered on the row's height.
+        // Its docked title is level with Top View's (in the dock's
+        // coordinates).
         const rowTop = Math.min(x.checkersTop, x.edgesTop);
-        const pickerMid = (x.pickerTop + x.pickerBottom) / 2, rowMid = (rowTop + x.checkersBottomRow) / 2;
-        console.log(`front open (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); picker center ${pickerMid.toFixed(1)}, row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
-        if (Math.abs(x.frontTitleY - x.topTitleY) > 1 || Math.abs(pickerMid - rowMid) > 1) {
-          console.error(`FAIL: Front View in open (${name}) should put its title level with Top View's and center the plane picker on the row's height`);
+        console.log(`front open (${name}) placement: title y ${x.frontTitleY.toFixed(1)} (top view ${x.topTitleY.toFixed(1)}); row ${rowTop.toFixed(1)}..${x.checkersBottomRow.toFixed(1)}`);
+        if (Math.abs(x.frontTitleY - x.topTitleY) > 1) {
+          console.error(`FAIL: Front View in open (${name}) should put its title level with Top View's`);
           exitCode = 1;
         }
         const f = x.flat;
@@ -1084,14 +1133,12 @@ try {
           console.error(`FAIL: Front View in open (${name}) should surround the flat slice with a halo half of its cells wide`);
           exitCode = 1;
         }
-        // In the lower right: past the row's right end, and below every slab
-        // or clear to its right.
-        const rowMaxX = Math.max(...x.slices.map((sl) => sl.maxX));
-        const clear = x.slices.every((sl) => sl.maxX <= f.minX || sl.maxY < f.minY);
-        console.log(`front open (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; right ${f.maxX.toFixed(1)} (row ${rowMaxX.toFixed(1)}); clear of the row ${clear}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
+        // Docked: right of the separator and the plane picker, below the line.
+        const docked = x.flatBox.left > x.sepX && x.flatBox.left > x.pickerRight && x.flatBox.top > x.lineY;
+        console.log(`front open (${name}) flat slice: ${f.squares} squares; ${fw.toFixed(1)} x ${fh.toFixed(1)}; row line ${f.rowLine.toFixed(2)} deg, column dx ${f.colLineDx.toFixed(2)}; docked ${docked}; ${x.flatPieces} pieces (rank ${selectedRank}'s slice ${rankPieces})`);
         if (f.squares !== 25 || Math.abs(fw - fh) > 0.5 || Math.abs(f.rowLine) > 0.01 || Math.abs(f.colLineDx) > 0.01
-            || Math.abs(frontFlatCell - 11.2) > 0.05 || f.maxX <= rowMaxX || !clear || x.flatPieces !== rankPieces) {
-          console.error(`FAIL: Front View in open (${name}) should also draw rank ${selectedRank} flat (a square grid) at 16% size, in the lower right, clear of the row, with its pieces`);
+            || Math.abs(frontFlatCell - 11.2) > 0.05 || !docked || x.flatPieces !== rankPieces) {
+          console.error(`FAIL: Front View in open (${name}) should also draw rank ${selectedRank} flat (a square grid) at 16% size, docked right of the plane picker, with its pieces`);
           exitCode = 1;
         }
       };
@@ -1102,7 +1149,7 @@ try {
       // the flat slice).
       const clickSlice = async (i, col, row) => {
         const target = await page.evaluate((n) => {
-          const r = document.querySelectorAll("#front-slices .checkers polygon")[n].getBoundingClientRect();
+          const r = document.querySelectorAll("#front-view .checkers polygon")[n].getBoundingClientRect();
           return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
         }, i * 25 + (row - 1) * 5 + (col - 1));
         await page.mouse.click(target.x, target.y);

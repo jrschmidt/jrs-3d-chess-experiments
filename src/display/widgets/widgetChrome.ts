@@ -66,6 +66,15 @@ export const buildSeparatorLine = (x, y0, y1, id) =>
     "pointer-events": "none",
   });
 
+// A horizontal line at y from x0 to x1, styled like the separator line.
+export const buildHorizontalLine = (x0, x1, y, id) =>
+  svgEl("line", {
+    id, x1: x0, y1: y, x2: x1, y2: y,
+    stroke: PANEL_STROKE,
+    "stroke-width": PANEL_STROKE_WIDTH,
+    "pointer-events": "none",
+  });
+
 export const makeHitRect = (x0, y0, w, h, onClick) => {
   const hit = svgEl("rect", {
     x: x0, y: y0, width: w, height: h,

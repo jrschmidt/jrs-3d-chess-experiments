@@ -58,19 +58,22 @@ CWD. It:
    Front View (`#front-view` shown) at cell 3,1,3, then picks cell 1,4,1,
    where the checks below start. The driver picks a coordinate with the plane
    picker of the view that has it (Front: rank, Top: level, Side: file),
-   switching views and back, and reads the cell from the cell display.
+   switching views and back, and reads the cell from the plane pickers'
+   highlighted numerals (the cell display's coordinate readouts are
+   disabled, `SHOW_COORDINATES` in `cellDisplay.ts`; it confirms
+   `#cell-display-coords` and `#cell-display-level` are absent).
    Confirms there is no cell indicator cube (removed, see
    `docs/removed-widgets.md`).
-3. Picks level 2 and confirms the cell display's level changes (`1 -> 2`);
+3. Picks level 2 and confirms the selected level changes (`1 -> 2`);
    screenshots `screenshot-level2.png`.
 4. Confirms Front View's diagonal overlay (`#front-slices .diag-squares`) starts shown (diagonals
    default to on) with colored squares, that there is no diag toggle widget
    (`#diag-toggle`, removed), and prints the overlay's distinct stroke colors;
    screenshots `screenshot-diag-on.png`.
-5. Picks rank 5 and file 2, confirming the cell display
-   shows only `rank` (4 -> 5) and `file` (1 -> 2) changed, then file 1.
+5. Picks rank 5 and file 2, confirming
+   only `rank` (4 -> 5) and `file` (1 -> 2) changed, then file 1.
    Checks the cell display (`#cell-display`, top of the widget column) shows the focus
-   cell: first an empty cell with its diag color, then, after clicking rank
+   cell's piece, square and diag color (no coordinates): first an empty cell with its diag color, then, after clicking rank
    8, the black Triton at 2,8,1 (screenshots `screenshot-cell-black.png`).
    Confirms the widgets form one column, all centered on the same vertical
    line: the cell display at the top, the view-option widget + view mode
@@ -84,7 +87,12 @@ CWD. It:
    to put it back; and that the
    separator line (`#widget-separator`, panel-outline stroke
    `rgba(255,255,255,0.25)`, width 1) runs the page's height between the
-   views and the widget column.
+   views' slabs and the widget column, and that a horizontal line
+   (`#widget-hseparator`, same stroke) runs from it to the right edge just
+   below the selector row. That line marks off the column's bottom
+   section, the temporary **dock**: each view's title, subtitle, plane
+   picker and flat slice are drawn there (`#<view>-dock`), not around the
+   slabs.
 6. For each slice view (Front, Top, Side, in that order), in closed, with the
    counts, plane and diagonal checks made on the view's flat slice
    (`.slice[data-flat]`, the selected plane seen straight on):
@@ -94,10 +102,15 @@ CWD. It:
    shown and no widget moved. Checks its cell and piece counts for the
    carried plane (Front rank 8: 25/25, Top level 2:
    40/20, Side file 1: 40/20), and that its icons match the other flat
-   views' size, and that its grid and plane picker are left
-   of the separator line. In Front it also checks that the cell display
+   views' size. `dockInfo` then checks that its slabs are left of the
+   separator, and that its title, subtitle, plane picker and flat slice
+   are in `#<view>-dock`, right of the separator and below the horizontal
+   line, stacked title, subtitle, then the picker with the flat slice
+   right of it. The picker and flat slice must be bottom-aligned to the
+   view area's bottom (the separator's bottom less 0.6 PITCH, within 3 px),
+   and every view's dock must use the same scale. In Front it also checks that the cell display
    still shows the Triton at 2,8,1 and its diag color (diagonals carry
-   over). Confirms the cell display still shows 2,8,1 (the cell carries over). Screenshots `screenshot-<front|top|side>-view.png`. Each
+   over). Confirms the cell is still 2,8,1 (the cell carries over). Screenshots `screenshot-<front|top|side>-view.png`. Each
    view shows the plane at its own field (Front: rank, Top: level, Side:
    file), so it then picks that field one step over and back, confirming
    the first square's checker color flips and returns and the piece count
@@ -109,10 +122,10 @@ CWD. It:
    changes: for now the flat slice ignores clicks (screenshots
    `screenshot-<view>-clicked.png`).
    Confirms the view's title (`#<front|top|side>-title`, "Front View" etc.)
-   is the only title shown and sits above the grid, and that the subtitle
+   is the only title shown, and that the subtitle
    under it (`#<view>-subtitle`, "Rank 1" / "Level 5" / "File 1") names the
-   plane shown and sits between title and grid. Then checks the plane
-   picker right of the slabs (`#<view>-plane-picker`): numerals max..1 top
+   plane shown. Then checks the (docked) plane
+   picker (`#<view>-plane-picker`): numerals max..1 top
    to bottom with the current plane highlighted and a caption (RANK / LEVEL
    / FILE) rotated 90 degrees; clicks its up arrow, down arrow
    (`[data-arrow]`) and numeral 1 (`[data-value]`), confirming the field
@@ -123,28 +136,31 @@ CWD. It:
    Each slice is drawn in its own group under `#<view>-slices`, with
    classes `checkers`, `edges`, `diag-squares`, `frame` and `pieces`
    (selectors like `#<view>-slices .checkers polygon`; the driver's
-   `unionBox(sel)` merges their client rects). Top and Side in open must draw their 5 planes (levels / files)
+   `unionBox(sel)` merges their client rects), except the flat slice's,
+   which is in `#<view>-dock` (so the driver queries `#<view>-view` to
+   take both, and compares the two by screen boxes, since the dock group
+   has its own transform). Top and Side in open must draw their 5 planes (levels / files)
    exploded: 6 `.slice` groups of 40 squares (planes 5..1, then the
    selected plane flat), 13 edge polygons per slab. Top: a left-aligned
-   vertical stack, the flat slice in the lower right, upright, taller than
+   vertical stack starting at the view area's top (the viewBox's top plus
+   0.6 PITCH, within 2 px: `explode.fillTop`, since no title is above it),
+   the flat slice docked, upright, taller than
    wide with rank 8, file 1 at its top left. Side: as in the cube, files
    5..1 from the upper right down to the lower left (each next slab lower
    and to the left, their outlines about as far apart as Top's, within
    10%), starting at the left, each slab's row lines 30° clockwise
-   from horizontal and its column lines vertical, the flat slice in the lower
-   right, over 40 px from the nearest slab and left of the separator, wider than tall with rank 8, level 5 at
+   from horizontal and its column lines vertical, the flat slice docked, wider than tall with rank 8, level 5 at
    its top left. Slices don't overlap; the selected plane's slice is inside its
    halo (`#<view>-halo-slab`) and the flat slice has one
-   (`#<view>-halo-flat`); the flat slice is clear of every slice; subtitle above everything, plane picker right of the row
-   and left of the separator (Side: as far from file 5's slab as Top's is
-   from its stack, its up arrow level with that slab's top, clear of the
-   flat slice); the flat slice's cells are the same size as
+   (`#<view>-halo-flat`); the flat slice is clear of every slice; the slabs
+   are left of the separator, the subtitle and plane picker right of it and
+   below the horizontal line, the picker clear of the flat slice; the flat slice's cells are the same size as
    Front's (11.2 units); pieces are every piece on the board (counted in
    Front's open row) plus the flat slice's
    (screenshots `screenshot-<top|side>-open.png`). Clicking a square in
    plane 5's slice selects only plane 5 (the halo moves there); clicking
    the view's `clickAt` square in it selects that cell in plane 5 (Top
-   5,7,2; Side 4,6,5), shown in the cell display too; picking the plane back
+   5,7,2; Side 4,6,5); picking the plane back
    and clicking the selected slab's 2,8,1 square (under a piece icon, so the
    click must pass through it) restores the cell. Then the other
    modes are checked as in Front View below (`checkModes`), on
@@ -158,15 +174,15 @@ CWD. It:
    slice, all the same size, the selected rank's slab surrounded by a halo half a
    cell wide on every side (`#front-halo-slab`; the flat slice gets one half
    of its own cells wide, `#front-halo-flat`), with every piece
-   on the board; subtitle above them, title at the same height as Top View's,
-   plane picker right of them and left of the separator, centered on the
-   row's height (screenshot `screenshot-front-open.png`). Each slice must
+   on the board; the slabs left of the separator, the subtitle and plane
+   picker docked right of it and below the horizontal line, the title at the
+   same (dock) height as Top View's (screenshot `screenshot-front-open.png`). Each slice must
    be a slab one cell thick: 10 polygons in its `.edges` (5 top + 5 left
    faces), 80 in all, each slab's back edge left of its face and
    clear of the previous slice. The selected
    rank must also be drawn flat after the row (squares 200..224): a square,
-   untilted grid at 11.2 units per cell (`FLAT_SCALE`, temporarily 0.16), in
-   the lower right, clear of the row, holding the same pieces as the selected slice (so the view draws the
+   untilted grid at 11.2 units per cell (`FLAT_SCALE`, temporarily 0.16, in
+   the dock's coordinates), docked right of the plane picker, holding the same pieces as the selected slice (so the view draws the
    board's pieces plus that rank's). It clicks the
    middle square of rank 5's (small) slice and confirms only the rank
    changed (2,5,1) and the halo moved to rank 5's slice, then clicks the
@@ -211,58 +227,106 @@ start: view front-view; cell 3,1,3
 focus level: 1 -> 2
 diag overlay display (default): inline
 diag square colors (hex): #b34100 | #178217 | #b300b3 | #1953ff
-cell display (rank/file before): {"coords":"2, 4, 1","values":"2,4,1","empty":true,"color":null,"letter":null,"name":null,"icon":false,"diag":"#b300b3"}
+cell display (rank/file before): {"empty":true,"color":null,"letter":null,"name":null,"icon":false,"diag":"#b300b3"}
 rank 5, file 2: widgets level 2, rank 5, file 2
 file 1: widgets level 2, rank 5, file 1
-cell display (black Triton at 2,8,1): {"coords":"2, 8, 1","values":"2,8,1","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
-widget column: centers cell display 1198.0, row 1198.0; view mode picker center y 500.2 (page 500); overlaps []
-separator: {"x":1019.2274780273438,"top":86.34646606445312,"bottom":913.6535949707031,"stroke":"rgba(255,255,255,0.25)","width":"1","viewsRight":1002.1288757324219}; widget column left 1042.5
-view option: gap to view mode picker 15.5, center y 500.0 (view mode picker 500.2)
+cell display (black Triton at 2,8,1): {"empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
+widget column: centers cell display 1230.3, row 1230.3; view mode picker center y 500.1 (page 500); overlaps []
+separator: {"x":1085.5050048828125,"top":59.44774627685547,"bottom":940.5522994995117,"stroke":"rgba(255,255,255,0.25)","width":"1","viewsRight":680.3028564453125}; widget column left 1110.3
+horizontal line: {"y":580.1962890625,"left":1085.5050048828125,"right":1400,"rowBottom":555.3677368164062,"flat":true,"stroke":"rgba(255,255,255,0.25)","width":"1"}
+view option: gap to view mode picker 16.6, center y 500.0 (view mode picker 500.1)
 view mode picker: {"caption":"View Mode","options":"closed,open,active","selected":"closed"}
 view mode open: selected open; front shown true; widgets unmoved true
 view mode after view changes: top open, front open
 front: display {"front-view":"inline","side-view":"none","top-view":"none","not-implemented":"none"}
-front: separator x 1019.2, grid/plane picker right 995.9
-front: 25 cells, 25 pieces; icon size 6.7x6.7; widgets unmoved: true
-cell display (front: black Triton at 2,8,1, carried): {"coords":"2, 8, 1","values":"2,8,1","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
+front: slabs right 680.3, separator x 1085.5; dock line y 580.2, title top 600.3, picker bottom 890.9, flat bottom 890.9 (align 890.9); translate(472.39, -300.73) scale(0.6168); {"inDock":true,"slabsLeft":true,"sameScale":true,"right":true,"below":true,"order":true,"bottom":true}
+front: 25 cells, 25 pieces; icon size 4.4x4.4; widgets unmoved: true
+cell display (front: black Triton at 2,8,1, carried): {"empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
 front after switching: widgets level 2, rank 8, file 1
 front plane (rank): fill #808080 -> #333333 -> #808080; pieces 25 -> 25 (rank 3: 0) -> 25
-cell display (front, diagonals on): {"coords":"2, 8, 1","values":"2,8,1","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
+cell display (front, diagonals on): {"empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#b300b3"}
 front diag overlay: inline; 25 squares; colors #b34100 | #178217 | #b300b3 | #1953ff
-front after clicking square 4,3: widgets level 3, rank 8, file 4
-cell display (front clicked): {"coords":"3, 8, 4","values":"3,8,4","empty":false,"color":"BLACK","letter":"T #000000","name":"Triton","icon":true,"diag":"#178217"}
-front after clicking the carried cell: widgets level 2, rank 8, file 1
-front: titles shown ["Front View"]; title bottom 149.5, grid top 386.7
-front subtitle: {"text":"Rank 8","top":149.62355041503906,"bottom":178.62356567382812,"titleBottom":149.54006958007812,"gridTop":386.7346496582031}
-front plane picker: {"numerals":"87654321","selected":"8","highlights":1,"caption":"RANK","captionRotate":true,"rightOfGrid":true}
+front after clicking the flat slice's square 4,3 (no change): widgets level 2, rank 8, file 1
+front: titles shown ["Front View"]
+front subtitle: {"text":"Rank 8","top":624.7587280273438,"bottom":643.7587280273438,"titleBottom":624.3397216796875}
+front plane picker: {"numerals":"87654321","selected":"8","highlights":1,"caption":"RANK","captionRotate":true}
 front after plane picker up: widgets level 2, rank 8, file 1
 front after plane picker down: widgets level 2, rank 7, file 1
 front after plane picker numeral 1: widgets level 2, rank 1, file 1
 front after plane picker back to 8: widgets level 2, rank 8, file 1
 front flat slice: row dy 0.00, column dx 0.00, height/width 1.000 (want 1.000)
-front open (rank 8 selected): 225 squares in 8 slices; widths 73.4 73.4 73.4 73.4 73.4 73.4 73.4 73.4 (equal true); separate true; axis 20.00 deg; slice tilts ok true; 125 pieces (all 100); subtitle b...
+front open (rank 8 selected): 225 squares in 8 slices; widths 81.4 81.4 81.4 81.4 81.4 81.4 81.4 81.4 (equal true); separate true; axis 30.00 deg; slice tilts ok true; 125 pieces (all 100); slices top 180.1, right 1060.7, picker 1184.3..1225.2, separator 1085.5; subtitle top 624.8, line 580.2
 front open (rank 8 selected) slabs: 80 edge polygons; clear of each other true
-front open (rank 8 selected) halo: margins 8.47 8.47 8.47 8.47 (cell 16.94)
-front open (rank 8 selected) placement: title y -711.6 (top view -711.6); picker center 485.5, row 189.2..781.8
+front open (rank 8 selected) halo: margins 9.40 9.41 9.40 9.40 (cell 18.80)
+front open (rank 8 selected) placement: title y 21.0 (top view 21.0); row 169.0..863.8
 front open (rank 8 selected) flat halo: margins 5.60 5.60 5.60 5.60
-front open (rank 8 selected) flat slice: 25 squares; 280.0 x 280.0; row line 0.00 deg, column dx 0.00; left -526.2 (row -526.2); below the row true; 25 pieces (rank 8's slice 25)
+front open (rank 8 selected) flat slice: 25 squares; 56.0 x 56.0; row line 0.00 deg, column dx 0.00; docked true; 25 pieces (rank 8's slice 25)
 front open after clicking rank 5's (small) slice: widgets level 2, rank 5, file 1
-front open (rank 5 selected): 225 squares in 8 slices; widths 73.4 73.4 73.4 73.4 73.4 73.4 73.4 73.4 (equal true); separate true; axis 20.00 deg; slice tilts ok true; 100 pieces (all 100); subtitle b...
+front open (rank 5 selected): 225 squares in 8 slices; widths 81.4 81.4 81.4 81.4 81.4 81.4 81.4 81.4 (equal true); separate true; axis 30.00 deg; slice tilts ok true; 100 pieces (all 100); slices top 180.1, right 1060.7, picker 1184.3..1225.2, separator 1085.5; subtitle top 624.8, line 580.2
 front open (rank 5 selected) slabs: 80 edge polygons; clear of each other true
-front open (rank 5 selected) halo: margins 8.47 8.48 8.48 8.47 (cell 16.94)
-front open (rank 5 selected) placement: title y -711.6 (top view -711.6); picker center 485.5, row 189.2..781.8
+front open (rank 5 selected) halo: margins 9.40 9.40 9.40 9.41 (cell 18.80)
+front open (rank 5 selected) placement: title y 21.0 (top view 21.0); row 169.0..863.8
 front open (rank 5 selected) flat halo: margins 5.60 5.60 5.60 5.60
-front open (rank 5 selected) flat slice: 25 squares; 280.0 x 280.0; row line 0.00 deg, column dx 0.00; left -526.2 (row -526.2); below the row true; 0 pieces (rank 5's slice 0)
+front open (rank 5 selected) flat slice: 25 squares; 56.0 x 56.0; row line 0.00 deg, column dx 0.00; docked true; 0 pieces (rank 5's slice 0)
 front open after clicking rank 5's (haloed) slice: widgets level 3, rank 5, file 3
-front open after clicking the flat slice's square 4,2: widgets level 2, rank 5, file 4
+front open after clicking the flat slice's square 4,2 (no change): widgets level 3, rank 5, file 3
 front back in open, carried cell restored: widgets level 2, rank 8, file 1
-front closed: spacing 16.9 (cell 16.9); {"closed":true,"static":true,"fixed":true,"centered":true,"complete":true,"flatClear":true}
+front closed: spacing 18.8 (cell 18.8); {"closed":true,"static":true,"fixed":true,"centered":true,"complete":true,"flatClear":true}
 front closed after clicking rank 4's side face: widgets level 2, rank 4, file 1
 front closed, rank restored: widgets level 2, rank 8, file 1
-front active: spacing closed 15.6 (cell 15.6), at f 0.39 50.4, open 104.9 (open mode 104.9); halo opacity 0/0/1/0; phases at expand 857, open 2048, contract 7052, closed 7348 ms; {"closed":true,"midwa...
+front active: spacing closed 18.8 (cell 18.8), at f 0.39 60.2, open 124.9 (open mode 124.9); halo opacity 0/0/1/0; phases at expand 845, open 2043, contract 7049, closed 7348 ms; {"closed":true,"midway":true,"open":true,"againClosed":true,"centered":true,"fixed":true,"complete":true,"flatClear":true,"halo":true,"timing":true}
 front open: phase static, after 1500 ms static (still open true); back in active: phase closed
-top: ... (the same checks; 40 cells, 20 pieces; level 2)
-side: ... (the same checks; 40 cells, 20 pieces; file 1)
+front open: column, row and depth angles 30.0,90.0,-30.0 (want 30,90,-30)
+top: display {"front-view":"none","side-view":"none","top-view":"inline","not-implemented":"none"}
+top: slabs right 1060.7, separator x 1085.5; dock line y 580.2, title top 669.3, picker bottom 890.9, flat bottom 890.9 (align 890.9); translate(472.39, -242.44) scale(0.6168); {"inDock":true,"slabsLeft":true,"sameScale":true,"right":true,"below":true,"order":true,"bottom":true}
+top: 40 cells, 20 pieces; icon size 4.4x4.4; widgets unmoved: true
+top after switching: widgets level 2, rank 8, file 1
+top plane (level): fill #a0a0a0 -> #1f1f1f -> #a0a0a0; pieces 20 -> 20 -> 20
+top diag overlay: inline; 40 squares; colors #178217 | #b34100 | #b300b3 | #1953ff
+top after clicking the flat slice's square 2,7 (no change): widgets level 2, rank 8, file 1
+top: titles shown ["Top View"]
+top subtitle: {"text":"Level 2","top":693.6757202148438,"bottom":712.6757202148438,"titleBottom":693.2567138671875}
+top plane picker: {"numerals":"54321","selected":"2","highlights":1,"caption":"LEVEL","captionRotate":true}
+top after plane picker up: widgets level 3, rank 8, file 1
+top after plane picker down: widgets level 2, rank 8, file 1
+top after plane picker numeral 1: widgets level 1, rank 8, file 1
+top after plane picker back to 2: widgets level 2, rank 8, file 1
+top flat slice: row dy 0.00, column dx 0.00, height/width 1.600 (want 1.600)
+top open: squares 40,40,40,40,40,40; edges 13,13,13,13,13,0; flat 41x65 (cell 8.2; 11.20 units, front 11.20); 120 pieces (all 100); outline gaps 30.5,30.5,30.5,30.5; {"squares":true,"edges":true,"separate":true,"gap":true,"tilt":true,"halo":true,"flat":true,"title":true,"picker":true,"slabsLeft":true,"fillTop":true,"pieces":true,"sameCell":true}
+top open after clicking a square in level 5's slice: widgets level 5, rank 8, file 1
+top open after clicking square 2,7 in the selected slice: widgets level 5, rank 7, file 2
+top open after clicking the carried cell in the selected slice: widgets level 2, rank 8, file 1
+top closed: spacing 16.5 (cell 16.5); {"closed":true,"static":true,"fixed":true,"centered":true,"complete":true,"flatClear":true}
+top closed after clicking level 4's side face: widgets level 4, rank 8, file 1
+top closed, level restored: widgets level 2, rank 8, file 1
+top active: spacing closed 16.5 (cell 16.5), at f 0.378 61.1, open 134.3 (open mode 134.3); halo opacity 0/0/1/0; phases at expand 844, open 2041, contract 7049, closed 7341 ms; {"closed":true,"midway":true,"open":true,"againClosed":true,"centered":true,"fixed":true,"complete":true,"flatClear":true,"halo":true,"timing":true}
+top open: phase static, after 1500 ms static (still open true); back in active: phase closed
+top open: column, row and depth angles 30.0,-30.0,90.0 (want 30,-30,90)
+side: display {"front-view":"none","side-view":"inline","top-view":"none","not-implemented":"none"}
+side: slabs right 713.5, separator x 1085.5; dock line y 580.2, title top 669.3, picker bottom 890.9, flat bottom 890.9 (align 890.9); translate(472.39, -242.44) scale(0.6168); {"inDock":true,"slabsLeft":true,"sameScale":true,"right":true,"below":true,"order":true,"bottom":true}
+side: 40 cells, 20 pieces; icon size 4.4x4.4; widgets unmoved: true
+side after switching: widgets level 2, rank 8, file 1
+side plane (file): fill #808080 -> #333333 -> #808080; pieces 20 -> 20 -> 20
+side diag overlay: inline; 40 squares; colors #b34100 | #1953ff | #b300b3 | #178217
+side after clicking the flat slice's square 3,4 (no change): widgets level 2, rank 8, file 1
+side: titles shown ["Side View"]
+side subtitle: {"text":"File 1","top":693.6757202148438,"bottom":712.6757202148438,"titleBottom":693.2567138671875}
+side plane picker: {"numerals":"54321","selected":"1","highlights":1,"caption":"FILE","captionRotate":true}
+side after plane picker up: widgets level 2, rank 8, file 2
+side after plane picker down: widgets level 2, rank 8, file 1
+side after plane picker numeral 1: widgets level 2, rank 8, file 1
+side after plane picker back to 1: widgets level 2, rank 8, file 1
+side flat slice: row dy 0.00, column dx 0.00, height/width 0.625 (want 0.625)
+side open: squares 40,40,40,40,40,40; edges 13,13,13,13,13,0; flat 65x41 (cell 8.2; 11.20 units, front 11.20); 120 pieces (all 100); outline gaps 30.1,30.1,30.1,30.1; {"squares":true,"edges":true,"separate":true,"gap":true,"tilt":true,"halo":true,"flat":true,"title":true,"picker":true,"slabsLeft":true,"fillTop":true,"pieces":true,"sameCell":true}
+side open after clicking a square in file 5's slice: widgets level 2, rank 8, file 5
+side open after clicking square 3,4 in the selected slice: widgets level 4, rank 6, file 5
+side open after clicking the carried cell in the selected slice: widgets level 2, rank 8, file 1
+side closed: spacing 25.2 (cell 25.2); {"closed":true,"static":true,"fixed":true,"centered":true,"complete":true,"flatClear":true}
+side closed after clicking file 4's side face: widgets level 2, rank 8, file 4
+side closed, file restored: widgets level 2, rank 8, file 1
+side active: spacing closed 25.2 (cell 25.2), at f 0.384 86.8, open 185.8 (open mode 185.8); halo opacity 0/0/1/0; phases at expand 851, open 2048, contract 7057, closed 7346 ms; {"closed":true,"midway":true,"open":true,"againClosed":true,"centered":true,"fixed":true,"complete":true,"flatClear":true,"halo":true,"timing":true}
+side open: phase static, after 1500 ms static (still open true); back in active: phase closed
+side open: column, row and depth angles -30.0,90.0,30.0 (want -30,90,30)
 display after re-selecting front: {"front-view":"inline","side-view":"none","top-view":"none","not-implemented":"none"}
 front after switching back: widgets level 2, rank 8, file 1
 no console errors

@@ -7,7 +7,7 @@ import {
   PERIMETER_COLOR, PERIMETER_HIGHLIGHT, checkerColor, perimeterStroke,
   isDarkCell, DIAG_COLORS, diagForCell, DIAG_SQUARE_MARGIN, DIAG_SQUARE_STROKE_WIDTH,
 } from '../render/cellColors.ts';
-import { buildPlanePicker } from '../widgets/planePicker.ts';
+import { buildPlanePicker, planePickerSize } from '../widgets/planePicker.ts';
 import {
   buildViewTitle, buildViewSubtitle, VIEW_SUBTITLE_LINE, emitDisplayChange,
 } from '../widgets/widgetChrome.ts';
@@ -102,6 +102,13 @@ const FLAT_CLEAR_STEPS = 40;
 // so their cells match. Temporarily 20% of its normal 0.8 (the largest that
 // fits in all of them), to keep it out of the way of other layout work.
 const FLAT_SCALE = 0.16;
+// The dock (for now, every view's is at the bottom of the widget column; see
+// buildSliceViews): its title block's height (title and subtitle), the gap
+// under it and between the plane picker and the flat slice, and the least
+// width its title needs, all at natural size, before the dock's scale.
+const DOCK_TITLE_BLOCK = PITCH * 0.9;
+const DOCK_GAP = PITCH * 0.2;
+const DOCK_TITLE_WIDTH = PITCH * 2.2;
 // The active animation, in ms: hold the closed cube, expand into the open
 // row, hold it, contract back into the cube; then again. The selected slab's
 // halo fades in over the last ACTIVE_HALO_FADE of the expansion, and out over
@@ -198,6 +205,9 @@ const SLICE_VIEWS = {
       depth: { x: 0, y: 1 },
       faces: [{ edge: "bottom", brightness: 0.8 }, { edge: "left", brightness: 0.6 }],
       flatCorner: "bottom-right",
+      // Docked (no title above the row), the stack starts at the view
+      // area's top, using the room the title had.
+      fillTop: true,
     },
   },
 };
@@ -321,7 +331,15 @@ const forEachSliceSquare = (config, fn) => {
 // pieces, highlights the focus level and puts the slabs where the view mode
 // wants them, animating them in active. Returns a ViewController (see
 // viewController.ts).
-const buildSliceView = (config, bbox, state) => {
+//
+// With `dock` ({ minX, maxX, minY, maxY, scale }), the view's title and
+// subtitle, plane picker and flat slice aren't placed around the slabs but
+// in a group of their own (`#<prefix>-dock`) at the bottom of that rect:
+// title and subtitle on top, then the picker with the flat slice right of
+// it, all laid out at natural size, then scaled by dock.scale, bottom-aligned
+// to dock.maxY and centered on the rect. The slabs then get the whole bbox.
+// Without it they're placed around the slabs (the code is kept for that).
+const buildSliceView = (config, bbox, state, dock) => {
   const center = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
   const el = svgEl("g", { id: config.id, display: "none" });
   // The selected plane, and the one the slices are laid out for, as of the
@@ -387,13 +405,18 @@ const buildSliceView = (config, bbox, state) => {
   let slabGroups = [];
   let haloSlabGroup = null;
   let spread = 0;
+  // Docked, the flat slice's group and its halo's (see layout).
+  let dockedSliceEls = [];
 
   // The title, with the plane shown under it; placed by layout.
   const subtitleText = () => `${config.planeName} ${plane}`;
   let titleEl = svgEl("text", {});
   let subtitleEl = svgEl("text", {});
-  el.appendChild(titleEl);
-  el.appendChild(subtitleEl);
+  // The dock's group (see above), after the slices so it paints over them.
+  const dockGroup = dock ? svgEl("g", { id: `${config.prefix}-dock` }) : null;
+  if (dock) el.appendChild(dockGroup);
+  (dockGroup ?? el).appendChild(titleEl);
+  (dockGroup ?? el).appendChild(subtitleEl);
 
   // The plane picker; layout moves it into place beside the open row.
   const planePicker = buildPlanePicker(center.x + config.cols * PITCH / 2 + PITCH * 0.3, center.y, {
@@ -401,14 +424,35 @@ const buildSliceView = (config, bbox, state) => {
     field: config.planeField, label: config.planeLabel, max: config.planeMax,
     initial: plane,
   });
-  el.appendChild(planePicker.el);
+  (dockGroup ?? el).appendChild(planePicker.el);
   const pickerGap = PITCH * 0.3;
+  // The dock's natural-size layout, in its own coordinates: x = 0 is its
+  // center line, y = 0 the top of the title and dockH its bottom. The
+  // picker sits under the title block and the flat slice right of it, the
+  // pair centered and bottom-aligned; dockFlatCenter is the flat slice's
+  // center (see flatSlice).
+  let dockFlatCenter = null;
+  if (dock) {
+    const pickerW = planePicker.maxX - planePicker.minX;
+    const pickerH = planePickerSize(config.planeMax).height;
+    const flatW = config.cols * PITCH * FLAT_SCALE, flatH = config.rows * PITCH * FLAT_SCALE;
+    const dockH = DOCK_TITLE_BLOCK + DOCK_GAP + pickerH;
+    const pairLeft = -(pickerW + DOCK_GAP + flatW) / 2;
+    planePicker.el.setAttribute("transform", `translate(${(pairLeft - planePicker.minX).toFixed(2)}, `
+      + `${(DOCK_TITLE_BLOCK + DOCK_GAP - planePicker.minY).toFixed(2)})`);
+    dockFlatCenter = { x: pairLeft + pickerW + DOCK_GAP + flatW / 2, y: dockH - flatH / 2 };
+    const tx = (dock.minX + dock.maxX) / 2, ty = dock.maxY - dockH * dock.scale;
+    dockGroup.setAttribute("transform", `translate(${tx.toFixed(2)}, ${ty.toFixed(2)}) scale(${dock.scale.toFixed(4)})`);
+  }
   // The open row's top: the top of an upright grid of RANK_MAX rows centered
-  // on the bbox, the same for every view, so their titles line up.
-  const rowTop = center.y - RANK_MAX * PITCH / 2;
+  // on the bbox, the same for every view, so their titles line up. Docked,
+  // with `explode.fillTop` (Top), the bbox's top instead: no title is above.
+  const rowTop = dock && config.explode.fillTop ? bbox.minY : center.y - RANK_MAX * PITCH / 2;
   // The open row's right end (and a bottom-right flat slice's): a gap
   // left of the plane picker, moved to the bbox's right edge.
-  const availMaxX = bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
+  // Docked, the picker isn't beside the row, so the row may reach the
+  // bbox's right edge.
+  const availMaxX = dock ? bbox.maxX : bbox.maxX - (planePicker.maxX - planePicker.minX) - pickerGap;
 
   // The slices to draw with plane `selected` selected, as
   // { slices, frame, spread }: `frame` is the extent the title and plane
@@ -472,7 +516,7 @@ const buildSliceView = (config, bbox, state) => {
     // The flat slice at FLAT_SCALE is clear of the slabs all the way from
     // closed to open.
     const phases = Array.from({ length: FLAT_CLEAR_STEPS + 1 }, (_, i) => i / FLAT_CLEAR_STEPS);
-    const leavesFlatRoom = (row, step) => phases.every((f) => flatFits(rowDuring(row, step, f), selected, FLAT_SCALE));
+    const leavesFlatRoom = (row, step) => !!dock || phases.every((f) => flatFits(rowDuring(row, step, f), selected, FLAT_SCALE));
     // The row fits in the box, and leaves room for the flat slice.
     const fits = (s) => {
       const step = stepAt(s);
@@ -517,6 +561,8 @@ const buildSliceView = (config, bbox, state) => {
   // (`explode.flatGap`: at least that far; found by bisection, against the
   // slabs' bounding boxes).
   const flatSlice = (row, selected) => {
+    // Docked: at FLAT_SCALE, in its spot in the dock (dock coordinates).
+    if (dock) return { plane: selected, flat: true, center: dockFlatCenter, scale: FLAT_SCALE };
     const { unitW, unitH } = flatUnit(selected);
     const fits = (scale) => flatFits(row, selected, scale);
     let lo = 0, hi = 1;
@@ -542,6 +588,9 @@ const buildSliceView = (config, bbox, state) => {
     haloSlabGroup = null;
     slicesGroup.replaceChildren();
     haloGroup.replaceChildren();
+    // Docked, the flat slice and its halo are in the dock group instead.
+    for (const g of dockedSliceEls) g.remove();
+    dockedSliceEls = [];
     // The selected slab's halo (faded and moved with its slab, see
     // applyExplode), and one around the flat slice, each as wide as
     // HALO_CELLS of its slice's cells and in its own group.
@@ -549,7 +598,10 @@ const buildSliceView = (config, bbox, state) => {
     const flat = slices.find((sl) => sl.flat);
     for (const [sl, name] of [[haloSlice, "slab"], [flat, "flat"]]) {
       const g = svgEl("g", { id: `${config.prefix}-halo-${name}` });
-      haloGroup.appendChild(g);
+      if (dock && name === "flat") {
+        dockGroup.insertBefore(g, dockGroup.firstChild);
+        dockedSliceEls.push(g);
+      } else haloGroup.appendChild(g);
       if (name === "slab") haloSlabGroup = { g, index: slices.indexOf(sl) };
       drawHalo(g, convexHull(slabCorners(sl)), HALO_CELLS * PITCH * sl.scale, `${config.prefix}-halo-${name}`);
     }
@@ -562,7 +614,10 @@ const buildSliceView = (config, bbox, state) => {
       const sliceGroup = svgEl("g", slice.flat
         ? { class: "slice", "data-flat": "", "pointer-events": "none" }
         : { class: "slice", "data-plane": slice.plane });
-      slicesGroup.appendChild(sliceGroup);
+      if (dock && slice.flat) {
+        dockGroup.appendChild(sliceGroup);
+        dockedSliceEls.push(sliceGroup);
+      } else slicesGroup.appendChild(sliceGroup);
       if (slice.slab) slabGroups.push(sliceGroup);
       const edgeGroup = svgEl("g", { class: "edges" });
       const checkerGroup = svgEl("g", { class: "checkers" });
@@ -672,14 +727,16 @@ const buildSliceView = (config, bbox, state) => {
     }
 
     // The title above the frame, centered on it (the open row: it stays put
-    // as the slabs move).
-    const titleX = (frame.minX + frame.maxX) / 2;
-    const newTitle = buildViewTitle(config.title, titleX, frame.minY - VIEW_SUBTITLE_LINE, `${config.prefix}-title`);
-    const newSubtitle = buildViewSubtitle(subtitleText(), titleX, frame.minY, `${config.prefix}-subtitle`);
+    // as the slabs move). Docked: at the top of the dock.
+    const titleX = dock ? 0 : (frame.minX + frame.maxX) / 2;
+    const titleBottom = dock ? DOCK_TITLE_BLOCK : frame.minY;
+    const newTitle = buildViewTitle(config.title, titleX, titleBottom - VIEW_SUBTITLE_LINE, `${config.prefix}-title`);
+    const newSubtitle = buildViewSubtitle(subtitleText(), titleX, titleBottom, `${config.prefix}-subtitle`);
     titleEl.replaceWith(newTitle);
     subtitleEl.replaceWith(newSubtitle);
     titleEl = newTitle;
     subtitleEl = newSubtitle;
+    if (dock) return;
 
     // The picker goes a gap right of the frame (the open row) and is
     // centered on its height, its top kept inside the bbox; with
@@ -786,7 +843,23 @@ const buildSliceView = (config, bbox, state) => {
 // for the starting display state. Returns a ViewController per view name.
 // Views not listed (front-black, side-black) aren't drawn; the scene shows
 // its "not implemented" placeholder for them.
-export const buildSliceViews = (bbox, state) =>
-  Object.fromEntries(Object.entries(SLICE_VIEWS).map(
-    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state)],
+//
+// With `dock` ({ minX, maxX, minY, maxY }: for now the bottom of the widget
+// column), each view's title, plane picker and flat slice go there instead
+// (see buildSliceView), all at one scale, the largest up to 1 at which the
+// tallest and the widest view's fit, so they match from view to view.
+export const buildSliceViews = (bbox, state, dock) => {
+  let scaledDock;
+  if (dock) {
+    const configs = Object.values(SLICE_VIEWS);
+    const picker = planePickerSize(Math.max(...configs.map((c) => c.planeMax)));
+    const flatW = Math.max(...configs.map((c) => c.cols)) * PITCH * FLAT_SCALE;
+    const naturalH = DOCK_TITLE_BLOCK + DOCK_GAP + picker.height;
+    const naturalW = Math.max(DOCK_TITLE_WIDTH, picker.width + DOCK_GAP + flatW);
+    const scale = Math.min(1, (dock.maxY - dock.minY) / naturalH, (dock.maxX - dock.minX) / naturalW);
+    scaledDock = { ...dock, scale };
+  }
+  return Object.fromEntries(Object.entries(SLICE_VIEWS).map(
+    ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state, scaledDock)],
   ));
+};

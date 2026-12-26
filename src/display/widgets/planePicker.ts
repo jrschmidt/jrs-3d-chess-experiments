@@ -26,6 +26,14 @@ const LABEL_FONT = PITCH * 0.2;
 const LABEL_SPACING = 1.5;
 const LABEL_GAP = NP * 0.25;       // numeral column to caption
 
+// The size a picker for numerals max..1 is drawn at (its minX..maxX and
+// minY..maxY, as buildPlanePicker returns them), for laying one out before
+// building it.
+export const planePickerSize = (max) => ({
+  width: NP + LABEL_GAP + LABEL_FONT * 1.2,
+  height: (max + 2) * NP,
+});
+
 export const buildPlanePicker = (anchorX, centerY, { id, field, label: labelText, max, initial }) => {
   let value = initial;
 
