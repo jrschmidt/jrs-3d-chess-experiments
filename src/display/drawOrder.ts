@@ -11,9 +11,11 @@ type Axis = 'level' | 'rank' | 'file';
 type Dir = 'asc' | 'desc';
 type Ordering = [[Axis, Dir], [Axis, Dir], [Axis, Dir]];
 
-export type ViewName = 'front-white' | 'front-black' | 'side-white' | 'side-black' | 'top-view';
+export type ViewName = 'front-white' | 'front-black' | 'side-white' | 'side-black' | 'top-view' | 'combo';
+// Combo shows the other views in turn, so it has no draw order of its own.
+type OrderedViewName = Exclude<ViewName, 'combo'>;
 
-export const ORDERINGS: Record<ViewName, Ordering> = {
+export const ORDERINGS: Record<OrderedViewName, Ordering> = {
   'front-white': [['rank', 'desc'], ['file', 'desc'], ['level', 'asc']],
   'front-black': [['rank', 'asc'], ['file', 'desc'], ['level', 'asc']],
   'side-white': [['file', 'desc'], ['rank', 'desc'], ['level', 'asc']],
@@ -29,7 +31,7 @@ const axisRange = (axis: Axis, dir: Dir): number[] => {
 };
 
 // Yields every piece on the board, in the given view's draw order.
-export function* piecesInDrawOrder(view: ViewName): Generator<ChessPiece> {
+export function* piecesInDrawOrder(view: OrderedViewName): Generator<ChessPiece> {
   const [[outerAxis, outerDir], [midAxis, midDir], [innerAxis, innerDir]] = ORDERINGS[view];
   for (const outer of axisRange(outerAxis, outerDir)) {
     for (const mid of axisRange(midAxis, midDir)) {

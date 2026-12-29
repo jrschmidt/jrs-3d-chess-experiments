@@ -218,6 +218,21 @@ CWD. It:
    any, or if any check above failed.
 8. Kills its own server on exit (success, failure, or Ctrl-C).
 
+Combo View has its own script, `combo.mjs [outDir]` (about 25 s), on port
+8124, so run it at the same time as the driver:
+
+```bash
+node .claude/skills/run-clc-26-004/driver.mjs "$OUT" & node .claude/skills/run-clc-26-004/combo.mjs "$OUT"; wait
+```
+
+It checks that closed shows Top View's exact closed cube with `open`
+disabled; that entering in open switches to active; that active plays a full
+7.3 s cycle each of Front, Top and Side, then Front again (recorded frame by
+frame), titled "Combo View" with the playing view's subtitle; that picking a
+plane mid-animation keeps its place; and that leaving keeps active and
+enables open again. Screenshots `screenshot-combo-closed.png` and
+`screenshot-combo-active-<front|top|side>.png`.
+
 `outDir` defaults to the skill directory itself (screenshots there are
 gitignored); pass a path — e.g. the session scratchpad — to write them
 elsewhere.
@@ -361,9 +376,11 @@ No test suite exists in this repo.
   `fill: rgba(255,255,255,0.001)` (nearly invisible, intentionally) and
   `style="cursor: pointer"` — that inline style is the only reliable
   selector, scoped by the widget's group id:
-  - `#view-option`: one per row, in order Front, Top, Side.
+  - `#view-option`: one per row, in order Front, Top, Side, Combo.
+  - In Combo View, the view mode picker's `open` row is disabled:
+    `cursor: not-allowed` and a `data-disabled` attribute.
 - **The view groups are toggled via `display`.** The SVG's view groups
-  (`#front-view`, `#top-view`, `#side-view`, `#not-implemented`)
+  (`#front-view`, `#top-view`, `#side-view`, `#combo-view`, `#not-implemented`)
   are shown and hidden through their `display` attribute; there's no
   on-page view label or displayState readout.
 - **Spawn the vite binary directly, not `npx vite`/`npm run dev`.** The

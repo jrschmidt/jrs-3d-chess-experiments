@@ -11,7 +11,8 @@ import { TEXT_STYLE, makePanelRect, makeHitRect, emitDisplayChange } from './wid
 // The picker keeps its own selected option and fires a "viewMode"
 // display-change event (see emitDisplayChange) whenever a different option
 // is clicked. setValue updates the shown option from outside (e.g. when a
-// view change resets displayState) without firing an event. Option ids are
+// view change resets displayState) without firing an event. setDisabled(ids)
+// grays out those options and makes them ignore clicks. Option ids are
 // ViewModes (see displayState.ts).
 const OPTIONS = [
   { id: "closed", label: "closed" },
@@ -22,6 +23,7 @@ const CAPTION = "View Mode";
 
 export const buildViewModePicker = (anchorRightX, anchorCenterY, { initial }) => {
   let value = initial;
+  let disabled = [];
 
   const W = PITCH * 1.1;
   const captionFontSize = PITCH * 0.16;
@@ -69,7 +71,7 @@ export const buildViewModePicker = (anchorRightX, anchorCenterY, { initial }) =>
     g.appendChild(text);
 
     const hit = makeHitRect(x0, rowY0, W, rowH, () => {
-      if (id === value) return;
+      if (id === value || disabled.includes(id)) return;
       value = id;
       restyle();
       emitDisplayChange(g, "viewMode", id);
@@ -77,14 +79,17 @@ export const buildViewModePicker = (anchorRightX, anchorCenterY, { initial }) =>
     hit.setAttribute("data-value", id);
     g.appendChild(hit);
 
-    return { id, highlight, text };
+    return { id, highlight, text, hit };
   });
 
   const restyle = () => {
-    for (const { id, highlight, text } of rows) {
+    for (const { id, highlight, text, hit } of rows) {
       const selected = id === value;
       highlight.setAttribute("display", selected ? "inline" : "none");
-      text.setAttribute("opacity", selected ? 1 : 0.6);
+      const isDisabled = disabled.includes(id);
+      text.setAttribute("opacity", isDisabled ? 0.25 : selected ? 1 : 0.6);
+      hit.setAttribute("style", `cursor: ${isDisabled ? "not-allowed" : "pointer"}`);
+      hit.toggleAttribute("data-disabled", isDisabled);
     }
   };
   restyle();
@@ -94,5 +99,10 @@ export const buildViewModePicker = (anchorRightX, anchorCenterY, { initial }) =>
     restyle();
   };
 
-  return { el: g, setValue, minX: x0, minY: y0, maxX: x1, maxY: y1 };
+  const setDisabled = (ids) => {
+    disabled = ids;
+    restyle();
+  };
+
+  return { el: g, setValue, setDisabled, minX: x0, minY: y0, maxX: x1, maxY: y1 };
 };

@@ -11,6 +11,8 @@ import { buildPlanePicker, planePickerSize } from '../widgets/planePicker.ts';
 import {
   buildViewTitle, buildViewSubtitle, VIEW_SUBTITLE_LINE, emitDisplayChange,
 } from '../widgets/widgetChrome.ts';
+import { createAnimationLoop, explodeAt } from './explodeAnimation.ts';
+import { buildComboView } from './comboView.ts';
 
 // Slice views: the cube cut into slices, one per plane (a rank in Front, a
 // level in Top, a file in Side), each a cols x rows grid of squares. Every
@@ -114,33 +116,6 @@ const DOCK_GAP = PITCH * 0.2;
 const DOCK_TITLE_WIDTH = PITCH * 2.2;
 // The gap between the open row and the plane picker beside it (undocked).
 const PICKER_GAP = PITCH * 0.3;
-// The active animation, in ms: hold the closed cube, expand into the open
-// row, hold it, contract back into the cube; then again. The selected slab's
-// halo fades in over the last ACTIVE_HALO_FADE of the expansion, and out over
-// the contraction.
-export const ACTIVE_HOLD_CLOSED = 800;
-export const ACTIVE_EXPAND = 1200;
-export const ACTIVE_HOLD_OPEN = 5000;
-export const ACTIVE_CONTRACT = 300;
-export const ACTIVE_HALO_FADE = 300;
-const easeInOut = (u) => (1 - Math.cos(Math.PI * u)) / 2;
-// The animation `ms` after it started: its phase, the explode fraction f
-// (0: closed, the slabs touching; 1: open)
-// and the selected slab's halo opacity.
-const explodeAt = (ms) => {
-  let t = ms % (ACTIVE_HOLD_CLOSED + ACTIVE_EXPAND + ACTIVE_HOLD_OPEN + ACTIVE_CONTRACT);
-  if (t < ACTIVE_HOLD_CLOSED) return { phase: "closed", f: 0, halo: 0 };
-  t -= ACTIVE_HOLD_CLOSED;
-  if (t < ACTIVE_EXPAND) {
-    const fade = Math.min(ACTIVE_HALO_FADE, ACTIVE_EXPAND);
-    return { phase: "expand", f: easeInOut(t / ACTIVE_EXPAND), halo: Math.max(0, (t - (ACTIVE_EXPAND - fade)) / fade) };
-  }
-  t -= ACTIVE_EXPAND;
-  if (t < ACTIVE_HOLD_OPEN) return { phase: "open", f: 1, halo: 1 };
-  t -= ACTIVE_HOLD_OPEN;
-  const u = t / ACTIVE_CONTRACT;
-  return { phase: "contract", f: 1 - easeInOut(u), halo: 1 - u };
-};
 // The brightness of each of the closed cube's visible faces, the same in
 // every view: its top (level 5), its front (rank 1) and its left (file 1).
 const CUBE_FACE_BRIGHTNESS = { top: 1, front: 0.8, left: 0.6 };
@@ -466,7 +441,7 @@ const fitScale = (config, bbox, center, boxAt, docked) => {
 // bbox. layout places the slices; refresh colors the squares, draws the
 // pieces, highlights the focus level and puts the slabs where the view mode
 // wants them, animating them in active. Returns a ViewController (see
-// viewController.ts).
+// viewController.ts) plus setPose, which Combo View moves the slabs with.
 //
 // With `dock` ({ minX, maxX, minY, maxY, scale }), the view's title and
 // subtitle, plane picker and flat slice aren't placed around the slabs but
@@ -791,40 +766,23 @@ const buildSliceView = (config, bbox, state, dock, cube) => {
     haloSlabGroup.g.setAttribute("opacity", halo.toFixed(3));
   };
 
-  // The active animation: while the view is shown in active, a
-  // requestAnimationFrame loop moves the slabs to explodeAt(time since it
-  // started), starting from closed each time. Otherwise it is stopped, and
-  // the slabs rest where the view mode puts them (a hidden view in active
-  // waits closed).
-  let startedAt = null;
-  let rafId = null;
-  const animating = (s) => s.view === config.view && s.viewMode === "active";
-  const elapsed = () => explodeAt(performance.now() - startedAt);
-  const syncAnimation = (s) => {
-    if (!animating(s)) {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      rafId = null;
-      startedAt = null;
-      return;
-    }
-    if (rafId !== null) return;
-    startedAt = performance.now();
-    const step = () => {
-      applyExplode(elapsed());
-      rafId = requestAnimationFrame(step);
-    };
-    rafId = requestAnimationFrame(step);
-  };
+  // The active animation: while the view is shown in active, a loop moves the
+  // slabs to explodeAt(time since it started), starting from closed each
+  // time. Otherwise it is stopped, and the slabs rest where the view mode puts
+  // them (a hidden view in active waits closed). Combo's views have no
+  // `config.view`, so they never animate themselves: Combo poses them.
+  const loop = createAnimationLoop((ms) => applyExplode(explodeAt(ms)));
 
   // Starts or stops the active animation, relays the slices out when the
   // selected plane has changed (keeping the animation's place), then recolors
   // every square, redraws the pieces and highlights the focus level's
   // boundary lines.
   const refresh = (state) => {
-    syncAnimation(state);
+    loop.sync(state.view === config.view && state.viewMode === "active");
     plane = config.plane(state);
     if (plane !== laidOutFor) layout(plane);
-    applyExplode(startedAt === null ? RESTING[state.viewMode] ?? RESTING.closed : elapsed());
+    const ms = loop.elapsed();
+    applyExplode(ms === null ? RESTING[state.viewMode] ?? RESTING.closed : explodeAt(ms));
     subtitleEl.textContent = subtitleText();
     planePicker.setValue(plane);
     for (const { el: line, boundaryIndex } of frameLines) {
@@ -855,10 +813,14 @@ const buildSliceView = (config, bbox, state, dock, cube) => {
   };
   refresh(state);
 
-  return { el, refresh };
+  return { el, refresh, setPose: applyExplode };
 };
 
-// Builds every slice view (see SLICE_VIEWS), centered on the view area's bbox,
+// The slice views Combo View plays, in order.
+const COMBO_VIEWS = ["front-white", "top-view", "side-white"];
+
+// Builds every slice view (see SLICE_VIEWS) and Combo View, which gets its own
+// copy of each of them (ids prefixed `combo-`; see comboView.ts), centered on the view area's bbox,
 // for the starting display state. Returns a ViewController per view name.
 // Views not listed (front-black, side-black) aren't drawn; the scene shows
 // its "not implemented" placeholder for them.
@@ -897,7 +859,13 @@ export const buildSliceViews = (bbox, state, dock, outerY) => {
   const scale = Math.min(...Object.values(SLICE_VIEWS).map(
     (config) => fitScale(config, bbox, center, boxFor(config), !!dock)));
   const cube = { scale, center };
-  return Object.fromEntries(Object.entries(SLICE_VIEWS).map(
+  const views = Object.fromEntries(Object.entries(SLICE_VIEWS).map(
     ([view, config]) => [view, buildSliceView({ ...config, view }, bbox, state, scaledDock, cube)],
   ));
+  views.combo = buildComboView(COMBO_VIEWS.map((view) => {
+    const config = SLICE_VIEWS[view];
+    const comboConfig = { ...config, id: `combo-${config.id}`, prefix: `combo-${config.prefix}`, title: "Combo View" };
+    return { name: config.prefix, ...buildSliceView(comboConfig, bbox, state, scaledDock, cube) };
+  }));
+  return views;
 };

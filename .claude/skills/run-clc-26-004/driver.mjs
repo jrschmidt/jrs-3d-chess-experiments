@@ -8,6 +8,8 @@
 //   node .claude/skills/run-clc-26-004/driver.mjs [outDir]
 //
 // outDir defaults to this skill directory. Writes screenshot.png there.
+// Combo View's checks are in combo.mjs, on its own port, so the two can run at
+// the same time.
 // Exits non-zero (and prints why) if the page throws a console error or any
 // widget interaction doesn't have its expected effect.
 
@@ -82,7 +84,7 @@ try {
   // pickers.
   const FIELD_VIEWS = { rank: "front", level: "top", file: "side" };
   const FIELD_MAX = { level: 5, rank: 8, file: 5 };
-  const VIEW_ROWS = ["front", "top", "side"];    // the view selector's rows
+  const VIEW_ROWS = ["front", "top", "side", "combo"];    // the view selector's rows
   const pick = async (field, value) => {
     const shown = await page.evaluate((views) =>
       views.find((v) => document.getElementById(`${v}-view`).getAttribute("display") === "inline"), VIEW_ROWS);
@@ -117,7 +119,7 @@ try {
 
   // The app starts in Front View at its initial cell (level 3, rank 1,
   // file 3; initDisplayStates in src/display/displayState.ts).
-  const startView = await page.evaluate(() => ["front-view", "top-view", "side-view", "not-implemented"]
+  const startView = await page.evaluate(() => ["front-view", "top-view", "side-view", "combo-view", "not-implemented"]
     .filter((id) => document.getElementById(id).getAttribute("display") === "inline").join(","));
   const startCell = [await shownValue("level"), await shownValue("rank"), await shownValue("file")];
   console.log(`start: view ${startView}; cell ${startCell.join(",")}`);
@@ -176,8 +178,8 @@ try {
   console.log(`screenshot: ${path.join(outDir, "screenshot-diag-on.png")}`);
 
   // The view-option widget has one click target per row, in order Front,
-  // Top, Side (see buildViewOption in src/display/widgets/viewOption.ts).
-  // All three are slice views (one slice of the cube seen straight
+  // Top, Side, Combo (see buildViewOption in src/display/widgets/viewOption.ts;
+  // Combo is checked by combo.mjs). The first three are slice views (one slice of the cube seen straight
   // on — see SLICE_VIEWS in src/display/drawSlice/drawSlice.ts). Picking one
   // should show only that view's group, keep the selected cell but reset
   // the other displayState fields to the view's initial state
@@ -187,7 +189,7 @@ try {
   // the same colors as Front's at startup.
   const viewRows = page.locator('#view-option rect[style*="cursor: pointer"]');
   const sceneDisplay = () => page.evaluate(() => Object.fromEntries(
-    ["front-view", "side-view", "top-view", "not-implemented"].map((id) =>
+    ["front-view", "side-view", "top-view", "combo-view", "not-implemented"].map((id) =>
       [id, document.getElementById(id).getAttribute("display")])));
   const showsOnly = (display, id) =>
     Object.entries(display).every(([k, v]) => v === (k === id ? "inline" : "none"));

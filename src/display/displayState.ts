@@ -69,6 +69,17 @@ const initDisplayStates: Readonly<
     cellVisibility: 'all',
   },
 
+  'combo': {
+    view: 'combo',
+    perspective: 'all',
+    level: 5,
+    rank: 4,
+    file: 3,
+    show3dDiagonals: true,
+    viewMode: 'closed',
+    cellVisibility: 'all',
+  },
+
 };
 
 // Private: read and written only through the accessors below.
@@ -91,12 +102,14 @@ export const setInitDisplayState = (): void => {
 
 // Switches to `view`. If that view has an initial display state, every
 // field except the selected cell (level, rank, file), show3dDiagonals and
-// viewMode is reset to it; otherwise only the view changes.
+// viewMode is reset to it; otherwise only the view changes. Combo has no open
+// mode, so entering it in open switches to active.
 export const changeView = (view: ViewName): void => {
   const init = initDisplayStates[view];
   if (init) {
     const { level, rank, file, show3dDiagonals, viewMode } = displayState;
     setDisplayState({ ...init, level, rank, file, show3dDiagonals, viewMode });
+    if (view === 'combo' && viewMode === 'open') setViewMode('active');
   } else {
     setView(view);
   }

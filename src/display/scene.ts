@@ -54,6 +54,8 @@ const refreshDisplay = () => {
   notImplementedEl.setAttribute("display", state.view in views ? "none" : "inline");
   // A view change can reset fields other widgets own, so resync them.
   viewModePickerEl.setValue(state.viewMode);
+  // Combo View has no open mode.
+  viewModePickerEl.setDisabled(state.view === "combo" ? ["open"] : []);
   refreshCellDisplay(state);
 };
 
